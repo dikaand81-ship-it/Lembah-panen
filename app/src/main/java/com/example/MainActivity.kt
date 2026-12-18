@@ -35,6 +35,7 @@ import com.example.ui.theme.InkBrown
 import com.example.ui.theme.LembahPanenTheme
 import com.example.ui.theme.MeadowGreen
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -57,8 +58,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LembahPanenApp() {
     val context = LocalContext.current
-    val auth = Firebase.auth
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val firebaseAvailable = remember(context) { FirebaseApp.getApps(context).isNotEmpty() }
+    val currentUser by if (firebaseAvailable) {
+        val auth = Firebase.auth
+        auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    } else {
+        remember { mutableStateOf(null) }
+    }
     val user = currentUser
 
     var playOffline by rememberSaveable { mutableStateOf(false) }

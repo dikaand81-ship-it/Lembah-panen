@@ -1,0 +1,217 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSeason(s) {
+      return s is string && s in ['SEMI', 'PANAS', 'GUGUR', 'HUJAN'];
+    }
+
+    function isValidWeather(w) {
+      return w is string && w in ['CERAH', 'BERAWAN', 'BERANGIN', 'HUJAN', 'BADAI'];
+    }
+
+    function isValidGender(g) {
+      return g is string && g in ['BOY', 'GIRL'];
+    }
+
+    function isValidFarmSave(data) {
+      return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+             data.farmerName is string && data.farmerName.size() >= 1 && data.farmerName.size() <= 24 &&
+             isValidGender(data.gender) &&
+             data.hairStyle is int && data.hairStyle >= 0 && data.hairStyle <= 3 &&
+             data.hairColorIndex is int && data.hairColorIndex >= 0 && data.hairColorIndex <= 5 &&
+             data.skinToneIndex is int && data.skinToneIndex >= 0 && data.skinToneIndex <= 4 &&
+             data.outfitColorIndex is int && data.outfitColorIndex >= 0 && data.outfitColorIndex <= 5 &&
+             data.hatStyle is int && data.hatStyle >= 0 && data.hatStyle <= 3 &&
+             data.day is int && data.day >= 1 && data.day <= 9999 &&
+             isValidSeason(data.season) &&
+             data.minuteOfDay is int && data.minuteOfDay >= 360 && data.minuteOfDay <= 1440 &&
+             isValidWeather(data.weather) &&
+             data.gold is int && data.gold >= 0 && data.gold <= 9999999 &&
+             data.energy is int && data.energy >= 0 && data.energy <= 200 &&
+             data.maxEnergy is int && data.maxEnergy >= 50 && data.maxEnergy <= 200 &&
+             data.waterLevel is int && data.waterLevel >= 0 && data.waterLevel <= 100 &&
+             data.playerX is number && data.playerX >= 0 && data.playerX <= 6000 &&
+             data.playerY is number && data.playerY >= 0 && data.playerY <= 4000 &&
+             data.inventory is map && data.inventory.size() <= 80 &&
+             data.plots is list && data.plots.size() <= 120 &&
+             (data.plots.size() == 0 || data.plots[0] is map) &&
+             data.animals is list && data.animals.size() <= 40 &&
+             (data.animals.size() == 0 || data.animals[0] is map) &&
+             data.npcHearts is map && data.npcHearts.size() <= 20 &&
+             data.totalEarned is int && data.totalEarned >= 0 && data.totalEarned <= 99999999 &&
+             data.cropsHarvested is int && data.cropsHarvested >= 0 && data.cropsHarvested <= 999999 &&
+             data.dishesCooked is int && data.dishesCooked >= 0 && data.dishesCooked <= 999999 &&
+             data.characterCreated is bool &&
+             (!('houseLevel' in data) || (data.houseLevel is int && data.houseLevel >= 1 && data.houseLevel <= 3)) &&
+             (!('barnLevel' in data) || (data.barnLevel is int && data.barnLevel >= 1 && data.barnLevel <= 3)) &&
+             (!('ownedFurniture' in data) || (data.ownedFurniture is list && data.ownedFurniture.size() <= 20)) &&
+             (!('toolLevels' in data) || (data.toolLevels is map && data.toolLevels.size() <= 10)) &&
+             (!('completedQuestIds' in data) || (data.completedQuestIds is list && data.completedQuestIds.size() <= 60)) &&
+             (!('festivalWins' in data) || (data.festivalWins is int && data.festivalWins >= 0 && data.festivalWins <= 9999)) &&
+             (!('lastFestivalDayAttended' in data) || (data.lastFestivalDayAttended is int && data.lastFestivalDayAttended >= 0 && data.lastFestivalDayAttended <= 9999)) &&
+             (!('spouseNpcId' in data) || (data.spouseNpcId is string && data.spouseNpcId.size() <= 32)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVillageBoardEntry(data) {
+      return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+             data.farmerName is string && data.farmerName.size() >= 1 && data.farmerName.size() <= 24 &&
+             isValidGender(data.gender) &&
+             data.day is int && data.day >= 1 && data.day <= 9999 &&
+             isValidSeason(data.season) &&
+             data.gold is int && data.gold >= 0 && data.gold <= 9999999 &&
+             data.animalsCount is int && data.animalsCount >= 0 && data.animalsCount <= 40 &&
+             data.cropsHarvested is int && data.cropsHarvested >= 0 && data.cropsHarvested <= 999999 &&
+             data.publicListing is bool && data.publicListing == true &&
+             (!('houseLevel' in data) || (data.houseLevel is int && data.houseLevel >= 1 && data.houseLevel <= 3)) &&
+             (!('barnLevel' in data) || (data.barnLevel is int && data.barnLevel >= 1 && data.barnLevel <= 3)) &&
+             (!('furnitureCount' in data) || (data.furnitureCount is int && data.furnitureCount >= 0 && data.furnitureCount <= 20)) &&
+             (!('plantedCount' in data) || (data.plantedCount is int && data.plantedCount >= 0 && data.plantedCount <= 120)) &&
+             (!('spouseName' in data) || (data.spouseName is string && data.spouseName.size() <= 24)) &&
+             (!('topCrops' in data) || (data.topCrops is list && data.topCrops.size() <= 12)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFarmVisit(data) {
+      return data.visitorUid is string && data.visitorUid == request.auth.uid && data.visitorUid.size() <= 128 &&
+             data.visitorName is string && data.visitorName.size() >= 1 && data.visitorName.size() <= 24 &&
+             data.actionType is string && data.actionType in ['WATER_HELP', 'GIFT'] &&
+             data.giftItemId is string && data.giftItemId.size() <= 40 &&
+             data.giftQty is int && data.giftQty >= 0 && data.giftQty <= 5 &&
+             data.claimed is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId}/farmSaves/{saveId} {
+      allow get: if isOwner(userId) && isValidId(saveId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(saveId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'farmerName', 'gender', 'hairStyle', 'hairColorIndex',
+                         'skinToneIndex', 'outfitColorIndex', 'hatStyle', 'day', 'season',
+                         'minuteOfDay', 'weather', 'gold', 'energy', 'maxEnergy', 'waterLevel',
+                         'playerX', 'playerY', 'inventory', 'plots', 'animals', 'npcHearts',
+                         'totalEarned', 'cropsHarvested', 'dishesCooked', 'characterCreated',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'farmerName', 'gender', 'hairStyle', 'hairColorIndex',
+                         'skinToneIndex', 'outfitColorIndex', 'hatStyle', 'day', 'season',
+                         'minuteOfDay', 'weather', 'gold', 'energy', 'maxEnergy', 'waterLevel',
+                         'playerX', 'playerY', 'inventory', 'plots', 'animals', 'npcHearts',
+                         'totalEarned', 'cropsHarvested', 'dishesCooked', 'characterCreated',
+                         'houseLevel', 'barnLevel', 'ownedFurniture', 'toolLevels',
+                         'completedQuestIds', 'festivalWins', 'lastFestivalDayAttended', 'spouseNpcId',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidFarmSave(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(saveId) &&
+                       isValidFarmSave(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'farmerName', 'gender', 'hairStyle', 'hairColorIndex',
+                         'skinToneIndex', 'outfitColorIndex', 'hatStyle', 'day', 'season',
+                         'minuteOfDay', 'weather', 'gold', 'energy', 'maxEnergy', 'waterLevel',
+                         'playerX', 'playerY', 'inventory', 'plots', 'animals', 'npcHearts',
+                         'totalEarned', 'cropsHarvested', 'dishesCooked', 'characterCreated',
+                         'houseLevel', 'barnLevel', 'ownedFurniture', 'toolLevels',
+                         'completedQuestIds', 'festivalWins', 'lastFestivalDayAttended', 'spouseNpcId',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(saveId);
+    }
+
+    // Online Co-op Friend Farm Visits & Gifts Mailbox
+    match /users/{hostUid}/farmVisits/{visitId} {
+      allow get: if isOwner(hostUid) && isValidId(visitId);
+      allow list: if isOwner(hostUid);
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid != hostUid &&
+                       isValidId(hostUid) &&
+                       isValidId(visitId) &&
+                       incoming().keys().hasAll([
+                         'visitorUid', 'visitorName', 'actionType', 'giftItemId', 'giftQty', 'claimed', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'visitorUid', 'visitorName', 'actionType', 'giftItemId', 'giftQty', 'claimed', 'createdAt'
+                       ]) &&
+                       incoming().claimed == false &&
+                       isValidFarmVisit(incoming());
+
+      allow update: if isOwner(hostUid) &&
+                       isValidId(visitId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['claimed']) &&
+                       incoming().claimed == true;
+
+      allow delete: if isOwner(hostUid) && isValidId(visitId);
+    }
+
+    match /villageBoard/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && existing().publicListing == true;
+      allow list: if isSignedIn() && resource.data.publicListing == true;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'farmerName', 'gender', 'day', 'season',
+                         'gold', 'animalsCount', 'cropsHarvested', 'publicListing',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'farmerName', 'gender', 'day', 'season',
+                         'gold', 'animalsCount', 'cropsHarvested', 'publicListing',
+                         'houseLevel', 'barnLevel', 'furnitureCount', 'plantedCount',
+                         'spouseName', 'topCrops', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidVillageBoardEntry(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidVillageBoardEntry(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'farmerName', 'gender', 'day', 'season',
+                         'gold', 'animalsCount', 'cropsHarvested', 'publicListing',
+                         'houseLevel', 'barnLevel', 'furnitureCount', 'plantedCount',
+                         'spouseName', 'topCrops', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+  }
+}

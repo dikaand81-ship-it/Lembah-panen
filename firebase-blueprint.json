@@ -1,0 +1,236 @@
+{
+  "entities": {
+    "FarmSave": {
+      "title": "FarmSave",
+      "description": "Complete cloud save for a player's Lembah Panen farm, character appearance, crops, animals, inventory, and NPC friendships.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "farmerName": {
+          "type": "string",
+          "description": "Custom display name of the farmer character."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["BOY", "GIRL"],
+          "description": "Selected farmer gender preset."
+        },
+        "hairStyle": {
+          "type": "integer",
+          "description": "Hair style index (0-3)."
+        },
+        "hairColorIndex": {
+          "type": "integer",
+          "description": "Hair color palette index (0-5)."
+        },
+        "skinToneIndex": {
+          "type": "integer",
+          "description": "Skin tone index (0-4)."
+        },
+        "outfitColorIndex": {
+          "type": "integer",
+          "description": "Outfit palette index (0-5)."
+        },
+        "hatStyle": {
+          "type": "integer",
+          "description": "Hat/headgear index (0-3)."
+        },
+        "day": {
+          "type": "integer",
+          "description": "Current in-game day number."
+        },
+        "season": {
+          "type": "string",
+          "enum": ["SEMI", "PANAS", "GUGUR", "HUJAN"],
+          "description": "Current in-game season."
+        },
+        "minuteOfDay": {
+          "type": "integer",
+          "description": "Current minute of the in-game day (360-1440)."
+        },
+        "weather": {
+          "type": "string",
+          "enum": ["CERAH", "BERAWAN", "BERANGIN", "HUJAN", "BADAI"],
+          "description": "Current active weather condition."
+        },
+        "gold": {
+          "type": "integer",
+          "description": "Current farmer gold currency."
+        },
+        "energy": {
+          "type": "integer",
+          "description": "Current farmer stamina."
+        },
+        "maxEnergy": {
+          "type": "integer",
+          "description": "Maximum farmer stamina."
+        },
+        "waterLevel": {
+          "type": "integer",
+          "description": "Current watering can water percentage (0-100)."
+        },
+        "playerX": {
+          "type": "number",
+          "description": "Player X coordinate in world space."
+        },
+        "playerY": {
+          "type": "number",
+          "description": "Player Y coordinate in world space."
+        },
+        "inventory": {
+          "type": "object",
+          "description": "Map of item IDs to quantities in the farmer's bag."
+        },
+        "plots": {
+          "type": "array",
+          "description": "List of farm plot state maps (col, row, tilled, moisture, cropId, stage, growth, health)."
+        },
+        "animals": {
+          "type": "array",
+          "description": "List of livestock state maps (animalId, type, name, x, y, hunger, affection, fedToday, pettedToday, hasProduct, ageDays)."
+        },
+        "npcHearts": {
+          "type": "object",
+          "description": "Map of villager NPC IDs to friendship points."
+        },
+        "totalEarned": {
+          "type": "integer",
+          "description": "Lifetime gold earned."
+        },
+        "cropsHarvested": {
+          "type": "integer",
+          "description": "Total crops harvested."
+        },
+        "dishesCooked": {
+          "type": "integer",
+          "description": "Total dishes cooked."
+        },
+        "characterCreated": {
+          "type": "boolean",
+          "description": "Whether initial character creation has been completed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on each save."
+        }
+      },
+      "required": [
+        "userId",
+        "farmerName",
+        "gender",
+        "hairStyle",
+        "hairColorIndex",
+        "skinToneIndex",
+        "outfitColorIndex",
+        "hatStyle",
+        "day",
+        "season",
+        "minuteOfDay",
+        "weather",
+        "gold",
+        "energy",
+        "maxEnergy",
+        "waterLevel",
+        "playerX",
+        "playerY",
+        "inventory",
+        "plots",
+        "animals",
+        "npcHearts",
+        "totalEarned",
+        "cropsHarvested",
+        "dishesCooked",
+        "characterCreated",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VillageBoardEntry": {
+      "title": "VillageBoardEntry",
+      "description": "Public online village board summary for a farmer (contains zero PII).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "farmerName": {
+          "type": "string",
+          "description": "Farmer character name shown on village board."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["BOY", "GIRL"],
+          "description": "Farmer character gender."
+        },
+        "day": {
+          "type": "integer",
+          "description": "Current farm day."
+        },
+        "season": {
+          "type": "string",
+          "enum": ["SEMI", "PANAS", "GUGUR", "HUJAN"],
+          "description": "Current farm season."
+        },
+        "gold": {
+          "type": "integer",
+          "description": "Current gold balance."
+        },
+        "animalsCount": {
+          "type": "integer",
+          "description": "Total livestock count."
+        },
+        "cropsHarvested": {
+          "type": "integer",
+          "description": "Total crops harvested."
+        },
+        "publicListing": {
+          "type": "boolean",
+          "description": "True when farmer appears on the online village noticeboard."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on update."
+        }
+      },
+      "required": [
+        "userId",
+        "farmerName",
+        "gender",
+        "day",
+        "season",
+        "gold",
+        "animalsCount",
+        "cropsHarvested",
+        "publicListing",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/farmSaves/{saveId}": {
+      "schema": { "$ref": "#/entities/FarmSave" },
+      "description": "Per-user private cloud save documents storing complete farm RPG progress."
+    },
+    "/villageBoard/{userId}": {
+      "schema": { "$ref": "#/entities/VillageBoardEntry" },
+      "description": "Publicly queryable online village farmers board with zero PII."
+    }
+  }
+}

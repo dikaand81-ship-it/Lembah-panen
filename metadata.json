@@ -1,0 +1,6 @@
+{
+  "name": "Lembah Panen",
+  "description": "Game RPG bertani ala Harvest Moon dalam mode landscape dengan fisika realistis, peternakan, memasak, cuaca dinamis, NPC desa, dan penyimpanan cloud.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

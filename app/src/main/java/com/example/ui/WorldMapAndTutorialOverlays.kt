@@ -8,6 +8,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,6 +38,7 @@ import kotlin.math.sin
 @Composable
 fun WorldMapOverlay(
     state: GameWorldUiState,
+    onFastTravel: (Float, Float, String) -> Unit = { _, _, _ -> },
     onClose: () -> Unit
 ) {
     val region = WorldConfig.regionNameAt(state.player.x, state.player.y)
@@ -268,9 +274,14 @@ fun WorldMapOverlay(
                             AnimalType.CHICKEN -> Color(0xFFFFF7D6)
                             AnimalType.COW -> Color.White
                             AnimalType.PIG -> Color(0xFFF7A3B5)
+                            AnimalType.SHEEP -> Color(0xFFFFFDF0)
                         }
                         drawCircle(aCol, 3.2f, Offset(a.x * sx, a.y * sy))
                     }
+
+                    // Pet Dog live dot
+                    drawCircle(Color.White, 5.2f, Offset(state.dogX * sx, state.dogY * sy))
+                    drawCircle(Color(0xFFE88D38), 3.6f, Offset(state.dogX * sx, state.dogY * sy))
 
                     // NPCs with Gold halos for Shopkeepers
                     for (npc in state.npcs) {
@@ -331,6 +342,7 @@ fun WorldMapOverlay(
                 val darma = state.npcs.firstOrNull { it.id == "darma" }
                 val entries = listOf(
                     Triple(BerryRed, "Posisi Petanimu", "Saat ini di: $region"),
+                    Triple(Color(0xFFE88D38), "${state.dogName} (Anjing Setia)", "Mengikuti di sekitar kebun"),
                     Triple(SunGold, "Toko Benih (Pak Bima)", bima?.let { WorldConfig.regionNameAt(it.x, it.y) } ?: "Alun-Alun Desa"),
                     Triple(Color(0xFFD49A3A), "Lapak Ternak (Pak Darma)", darma?.let { WorldConfig.regionNameAt(it.x, it.y) } ?: "Desa Timur"),
                     Triple(Color(0xFF56CCF2), "Gua Tambang & Bukit Utara", "Bukit Utara tengah — tempa alat & daki jalur puncak"),
@@ -340,11 +352,39 @@ fun WorldMapOverlay(
                     Triple(Color(0xFF3A9BD4), "Sungai & Kolam Selatan", "Status aliran: " + if (state.riverFloodLevel > 0.30f) "Meluap $floodPct%" else "Tenang")
                 )
 
+                val destinations = listOf(
+                    Triple("Kebun & Rumah", WorldConfig.farmhouseDoor.first, WorldConfig.farmhouseDoor.second + 35f),
+                    Triple("Padang & Mesin Olahan", WorldConfig.artisanStationPos.first - 36f, WorldConfig.artisanStationPos.second + 38f),
+                    Triple("Gua Tambang Utara", WorldConfig.mineEntrancePos.first, WorldConfig.mineEntrancePos.second + 54f),
+                    Triple("Alun-Alun Desa", WorldConfig.villageFountainPos.first - 95f, WorldConfig.villageFountainPos.second + 85f),
+                    Triple("Kolam Selatan", WorldConfig.pondCenter.first - 140f, WorldConfig.pondCenter.second - 95f),
+                    Triple("Danau Gunung Timur", WorldConfig.mountainLakeCenter.first - 180f, WorldConfig.mountainLakeCenter.second + 90f)
+                )
+
                 LazyColumn(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    item(key = "fast_travel_header") {
+                        Text("Teleport Cepat", style = MaterialTheme.typography.titleMedium, color = InkBrown)
+                    }
+                    items(destinations, key = { "tp_${it.first}" }) { (label, tx, ty) ->
+                        Button(
+                            onClick = { onFastTravel(tx, ty, label) },
+                            colors = ButtonDefaults.buttonColors(containerColor = WarmTimber),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("fast_travel_${label.lowercase().replace(" ", "_")}")
+                        ) {
+                            Icon(Icons.Rounded.Place, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(label, style = MaterialTheme.typography.labelLarge, color = CreamParchment)
+                        }
+                    }
                     item(key = "legend_title") {
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text("Legenda & Penunjuk Arah", style = MaterialTheme.typography.titleMedium, color = InkBrown)
                     }
                     items(entries, key = { it.second }) { (dotCol, title, desc) ->
@@ -406,6 +446,11 @@ fun FarmGuideOverlay(
             "blue_feather",
             "5. Toko NPC, Gua Tambang & Pernikahan",
             "Benih hanya dibeli di Pak Bima dan ternak di Pak Darma. Gali bijih gua untuk menempa alat Lv4, masak masakan di dapur, ikut Festival tiap Hari ke-5, dan lamar pasangan dengan Bulu Biru di Rumah Lv2+!"
+        ),
+        Triple(
+            "cheese",
+            "6. Mesin Olahan, Pipo, Domba, TV & Piala",
+            "Pelihara Domba untuk wol, olah Susu/Telur/Wol/Truffle/Daun Teh di Mesin Olahan samping kandang! Elus anjing setiamu Pipo setiap hari, tonton TV di rumah untuk prakiraan cuaca besok, dan klaim Piala Pencapaian!"
         )
     )
 

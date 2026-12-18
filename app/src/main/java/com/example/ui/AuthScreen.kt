@@ -5,23 +5,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
@@ -48,7 +45,7 @@ fun AuthScreen(
             context = context,
             credentialManager = credentialManager,
             onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = { /* Wait for interactive Google Sign-In or Offline Mode tap */ },
+            onUnauthenticated = { /* Wait for tap */ },
             scope = scope
         )
     }
@@ -58,192 +55,153 @@ fun AuthScreen(
             .fillMaxSize()
             .background(DeepForest)
     ) {
-        // Hand-painted Harvest Moon pastoral valley artwork
         Image(
-            painter = painterResource(id = R.drawable.img_valley_hero_1797433341981),
+            painter = painterResource(id = R.drawable.img_title_lembah_hero),
             contentDescription = "Pemandangan Lembah Panen",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
         )
 
-        // Subtle warm storybook vignette for clear legibility
+        // Gentle bottom-and-left dark gradient so title & wooden buttons remain crisp without obscuring the painting
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            Color(0xA623170D),
-                            Color(0x5523170D),
-                            Color(0x8823170D)
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color(0x551B120B),
+                            0.42f to Color(0x141B120B),
+                            1.0f to Color(0xA61A1008)
                         )
                     )
                 )
         )
 
-        // Simple, classic landscape title card (wooden parchment signboard feel)
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 32.dp, vertical = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 28.dp, vertical = 20.dp)
         ) {
-            // Left: Title emblem
+            // Top-left: Clean pastoral title without generic badges or promo cards
             Column(
-                modifier = Modifier.weight(1.1f),
-                verticalArrangement = Arrangement.Center
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .widthIn(max = 420.dp)
             ) {
-                Surface(
-                    color = WarmTimber.copy(alpha = 0.92f),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.border(2.dp, SunGold, RoundedCornerShape(20.dp))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Eco,
-                            contentDescription = null,
-                            tint = SproutLight,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "RPG BERTANI PEDESAAN",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CreamParchment
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
                 Text(
                     text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.displayLarge,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        shadow = Shadow(
+                            color = Color(0xCC24150A),
+                            offset = Offset(2f, 4f),
+                            blurRadius = 10f
+                        )
+                    ),
                     color = CreamParchment
                 )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = stringResource(R.string.subtitle_auth),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        shadow = Shadow(
+                            color = Color(0xCC24150A),
+                            offset = Offset(1f, 2f),
+                            blurRadius = 6f
+                        )
+                    ),
                     color = WarmParchment
                 )
             }
 
-            Spacer(modifier = Modifier.width(24.dp))
-
-            // Right: Simple rustic wooden sign-in & offline play card
-            Surface(
-                color = CreamParchment.copy(alpha = 0.96f),
-                shape = RoundedCornerShape(22.dp),
-                shadowElevation = 10.dp,
+            // Bottom-right: Two clean classic timber-trimmed buttons
+            Column(
                 modifier = Modifier
-                    .widthIn(min = 270.dp, max = 336.dp)
-                    .border(3.dp, WarmTimber, RoundedCornerShape(22.dp))
+                    .align(Alignment.BottomEnd)
+                    .widthIn(min = 240.dp, max = 280.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.End
             ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                if (errorMessage != null) {
+                    Surface(
+                        color = CreamParchment.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.border(1.5.dp, BerryRed, RoundedCornerShape(12.dp))
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CloudDone,
-                            contentDescription = null,
-                            tint = MeadowGreen,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Text(
-                            text = "Online & Offline",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = InkBrown
-                        )
-                    }
-
-                    Text(
-                        text = "Masuk Google untuk simpan cloud & obrolan desa online, atau langsung main tanpa internet.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MutedInk,
-                        textAlign = TextAlign.Center
-                    )
-
-                    if (errorMessage != null) {
                         Text(
                             text = errorMessage!!,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = BerryRed,
-                            textAlign = TextAlign.Center
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
+                }
 
-                    Button(
-                        onClick = {
-                            errorMessage = null
-                            isLoading = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = {
-                                    isLoading = false
-                                }
-                            )
-                        },
-                        enabled = !isLoading,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MeadowGreen,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("google_sign_in_button")
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = Color.White,
-                                strokeWidth = 2.5.dp
-                            )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.sign_in_google),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                Button(
+                    onClick = onPlayOffline,
+                    enabled = !isLoading,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MeadowGreen,
+                        contentColor = Color.White
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .border(2.dp, CreamParchment.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+                        .testTag("play_offline_button")
+                ) {
+                    Text(
+                        text = stringResource(if (hasOfflineSave) R.string.continue_offline else R.string.play_offline),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
 
-                    OutlinedButton(
-                        onClick = onPlayOffline,
-                        enabled = !isLoading,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = WarmTimber),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("play_offline_button")
-                    ) {
+                Button(
+                    onClick = {
+                        errorMessage = null
+                        isLoading = true
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            onAuthSuccess = {
+                                isLoading = false
+                                onAuthSuccess()
+                            },
+                            onAuthError = { msg ->
+                                isLoading = false
+                                errorMessage = msg
+                            },
+                            scope = scope,
+                            onAuthCancelled = {
+                                isLoading = false
+                            }
+                        )
+                    },
+                    enabled = !isLoading,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CreamParchment.copy(alpha = 0.95f),
+                        contentColor = InkBrown
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .border(2.dp, WarmTimber, RoundedCornerShape(14.dp))
+                        .testTag("google_sign_in_button")
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = WarmTimber,
+                            strokeWidth = 2.5.dp
+                        )
+                    } else {
                         Text(
-                            text = stringResource(if (hasOfflineSave) R.string.continue_offline else R.string.play_offline),
+                            text = stringResource(R.string.sign_in_google),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold
                         )

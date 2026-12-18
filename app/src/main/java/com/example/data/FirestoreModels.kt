@@ -141,7 +141,16 @@ data class LoadedFarmCloudData(
     val completedQuestIds: List<String> = emptyList(),
     val festivalWins: Int = 0,
     val lastFestivalDayAttended: Int = 0,
-    val spouseNpcId: String = ""
+    val lastShrineDay: Int = 0,
+    val spouseNpcId: String = "",
+    val tomorrowWeather: WeatherType = WeatherType.CERAH,
+    val dogName: String = "Pipo",
+    val dogAffection: Int = 2,
+    val dogPettedToday: Boolean = false,
+    val todayEarned: Int = 0,
+    val todayHarvested: Int = 0,
+    val itemsCrafted: Int = 0,
+    val claimedTrophyIds: List<String> = emptyList()
 )
 
 class FarmSaveRepository(
@@ -214,7 +223,8 @@ class FarmSaveRepository(
                     stage = ((m["stage"] as? Number)?.toInt() ?: 0).coerceIn(0, 4),
                     growth = ((m["growth"] as? Number)?.toFloat() ?: 0f).coerceIn(0f, 1f),
                     health = ((m["health"] as? Number)?.toFloat() ?: 1f).coerceIn(0f, 1f),
-                    hasWeed = m["hasWeed"] as? Boolean ?: false
+                    hasWeed = m["hasWeed"] as? Boolean ?: false,
+                    fertilized = m["fertilized"] as? Boolean ?: false
                 )
             } ?: emptyList()
 
@@ -258,6 +268,9 @@ class FarmSaveRepository(
                 }
             }
             val completedQuests = (data["completedQuestIds"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+            val claimedTrophies = (data["claimedTrophyIds"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+            val rawTomorrow = data["tomorrowWeather"] as? String ?: "CERAH"
+            val tomorrowWeather = WeatherType.entries.firstOrNull { it.name == rawTomorrow } ?: WeatherType.CERAH
 
             Result.success(
                 LoadedFarmCloudData(
@@ -277,8 +290,8 @@ class FarmSaveRepository(
                     energy = ((data["energy"] as? Number)?.toInt() ?: 100).coerceIn(0, 200),
                     maxEnergy = ((data["maxEnergy"] as? Number)?.toInt() ?: 100).coerceIn(50, 200),
                     waterLevel = ((data["waterLevel"] as? Number)?.toInt() ?: 100).coerceIn(0, 100),
-                    playerX = ((data["playerX"] as? Number)?.toFloat() ?: 720f).coerceIn(80f, 5120f),
-                    playerY = ((data["playerY"] as? Number)?.toFloat() ?: 840f).coerceIn(420f, 3120f),
+                    playerX = ((data["playerX"] as? Number)?.toFloat() ?: 720f).coerceIn(80f, 6720f),
+                    playerY = ((data["playerY"] as? Number)?.toFloat() ?: 840f).coerceIn(110f, 3720f),
                     inventory = inventory,
                     plots = plots,
                     animals = animals,
@@ -294,7 +307,16 @@ class FarmSaveRepository(
                     completedQuestIds = completedQuests,
                     festivalWins = ((data["festivalWins"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
                     lastFestivalDayAttended = ((data["lastFestivalDayAttended"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
-                    spouseNpcId = (data["spouseNpcId"] as? String ?: "").take(32)
+                    lastShrineDay = ((data["lastShrineDay"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+                    spouseNpcId = (data["spouseNpcId"] as? String ?: "").take(32),
+                    tomorrowWeather = tomorrowWeather,
+                    dogName = (data["dogName"] as? String ?: "Pipo").take(20).ifBlank { "Pipo" },
+                    dogAffection = ((data["dogAffection"] as? Number)?.toInt() ?: 2).coerceIn(0, 20),
+                    dogPettedToday = data["dogPettedToday"] as? Boolean ?: false,
+                    todayEarned = ((data["todayEarned"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+                    todayHarvested = ((data["todayHarvested"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+                    itemsCrafted = ((data["itemsCrafted"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+                    claimedTrophyIds = claimedTrophies
                 )
             )
         } catch (e: CancellationException) {
@@ -330,7 +352,8 @@ class FarmSaveRepository(
                     "stage" to p.stage,
                     "growth" to p.growth.toDouble(),
                     "health" to p.health.toDouble(),
-                    "hasWeed" to p.hasWeed
+                    "hasWeed" to p.hasWeed,
+                    "fertilized" to p.fertilized
                 )
             }
 
@@ -377,8 +400,8 @@ class FarmSaveRepository(
                 "energy" to state.energy.coerceIn(0, 200),
                 "maxEnergy" to state.maxEnergy.coerceIn(50, 200),
                 "waterLevel" to state.waterLevel.coerceIn(0, 100),
-                "playerX" to state.player.x.toDouble().coerceIn(0.0, 6000.0),
-                "playerY" to state.player.y.toDouble().coerceIn(0.0, 4000.0),
+                "playerX" to (if (state.inHouseRoom) state.savedOutsideX else state.player.x).toDouble().coerceIn(0.0, 6800.0),
+                "playerY" to (if (state.inHouseRoom) state.savedOutsideY else state.player.y).toDouble().coerceIn(0.0, 3800.0),
                 "inventory" to invMap,
                 "plots" to plotList,
                 "animals" to animalList,
@@ -394,7 +417,16 @@ class FarmSaveRepository(
                 "completedQuestIds" to state.completedQuestIds.takeLast(60),
                 "festivalWins" to state.festivalWins.coerceIn(0, 9999),
                 "lastFestivalDayAttended" to state.lastFestivalDayAttended.coerceIn(0, 9999),
+                "lastShrineDay" to state.lastShrineDay.coerceIn(0, 9999),
                 "spouseNpcId" to state.spouseNpcId.take(32),
+                "tomorrowWeather" to state.tomorrowWeather.name,
+                "dogName" to state.dogName.take(20),
+                "dogAffection" to state.dogAffection.coerceIn(0, 20),
+                "dogPettedToday" to state.dogPettedToday,
+                "todayEarned" to state.todayEarned.coerceIn(0, 9999999),
+                "todayHarvested" to state.todayHarvested.coerceIn(0, 999999),
+                "itemsCrafted" to state.itemsCrafted.coerceIn(0, 999999),
+                "claimedTrophyIds" to state.claimedTrophyIds.take(30),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 

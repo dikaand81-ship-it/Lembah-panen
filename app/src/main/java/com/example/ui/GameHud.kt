@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -42,12 +43,6 @@ fun GameHud(
     onSelectTool: (ToolType) -> Unit,
     onSelectSeed: (String) -> Unit,
     onOpenOverlay: (ActiveOverlay) -> Unit,
-    onSleepNextDay: () -> Unit,
-    onSaveCloud: () -> Unit,
-    onToggleAudio: () -> Unit,
-    onOrbitCamera: (Float, Float) -> Unit,
-    onToggleCameraAngle: () -> Unit,
-    onZoomCamera: (Float) -> Unit,
     onToggleSprinkler: () -> Unit = {},
     onDismissBanner: () -> Unit
 ) {
@@ -65,7 +60,30 @@ fun GameHud(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        // TOP-LEFT: Compact Harvest Moon Status Bar + Sleek 3D Camera Orbit/Tilt/Zoom Controls
+        // Subtle First-Person center aiming reticle
+        if (state.isFirstPerson) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, Color(0x991C120B), CircleShape)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(4.5.dp)
+                        .clip(CircleShape)
+                        .background(CreamParchment.copy(alpha = 0.92f))
+                )
+            }
+        }
+
+        // TOP-LEFT: Compact Harvest Moon Status Bar & Weather Badges
         Column(
             modifier = Modifier.align(Alignment.TopStart),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -161,76 +179,6 @@ fun GameHud(
                                 )
                             }
                         }
-                    }
-                }
-            }
-
-            // 3D Orbit, Tilt & Zoom Control Bar (all buttons preserve >= 48.dp interactive touch target)
-            Surface(
-                color = DarkTimber.copy(alpha = 0.82f),
-                shape = RoundedCornerShape(14.dp),
-                shadowElevation = 4.dp,
-                modifier = Modifier.border(1.5.dp, WarmTimber, RoundedCornerShape(14.dp))
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.padding(horizontal = 2.dp)
-                ) {
-                    IconButton(
-                        onClick = { onOrbitCamera(-0.42f, 0f) },
-                        modifier = Modifier.testTag("camera_orbit_left_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.RotateLeft,
-                            contentDescription = "Putar Kamera 3D Kiri",
-                            tint = CreamParchment,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onToggleCameraAngle,
-                        modifier = Modifier.testTag("camera_tilt_preset_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ViewInAr,
-                            contentDescription = "Ubah Sudut 3D",
-                            tint = SunGold,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onOrbitCamera(0.42f, 0f) },
-                        modifier = Modifier.testTag("camera_orbit_right_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.RotateRight,
-                            contentDescription = "Putar Kamera 3D Kanan",
-                            tint = CreamParchment,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onZoomCamera(0.86f) },
-                        modifier = Modifier.testTag("camera_zoom_out_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ZoomOut,
-                            contentDescription = "Jauhkan Kamera 3D",
-                            tint = CreamParchment,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onZoomCamera(1.16f) },
-                        modifier = Modifier.testTag("camera_zoom_in_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ZoomIn,
-                            contentDescription = "Dekatkan Kamera 3D",
-                            tint = CreamParchment,
-                            modifier = Modifier.size(20.dp)
-                        )
                     }
                 }
             }
@@ -385,24 +333,20 @@ fun GameHud(
             }
         }
 
-        // TOP-RIGHT: Simple Local/Cloud Save + Sleep + Village/Menu buttons + Compact Valley Mini-Map
+        // TOP-RIGHT: Streamlined Quests + Unified Menu Button + Valley Mini-Map
         Column(
             modifier = Modifier.align(Alignment.TopEnd),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            val isFestivalToday = GameCatalog.isFestivalDay(state.day)
+            val hasUnclaimedTrophy = remember(state.claimedTrophyIds, state.cropsHarvested, state.dishesCooked, state.itemsCrafted, state.animals.size, state.dogAffection, state.npcHearts, state.toolLevels, state.festivalWins, state.houseLevel, state.ownedFurniture.size) {
+                GameCatalog.trophies.any { it.id !in state.claimedTrophyIds && isTrophyUnlocked(it.id, state) }
+            }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HudCircleButton(
-                    icon = if (state.audioMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-                    contentDescription = if (state.audioMuted) "Nyalakan Musik & Suara" else "Matikan Musik & Suara",
-                    tint = if (state.audioMuted) MutedInk else WarmTimber,
-                    tag = "hud_audio_toggle_button",
-                    onClick = onToggleAudio
-                )
-                val isFestivalToday = GameCatalog.isFestivalDay(state.day)
                 HudCircleButton(
                     icon = Icons.Rounded.EmojiEvents,
                     contentDescription = "Misi Harian & Festival",
@@ -410,47 +354,21 @@ fun GameHud(
                     tag = "hud_quests_festival_button",
                     onClick = { onOpenOverlay(ActiveOverlay.QUESTS_FESTIVAL) }
                 )
-                HudCircleButton(
-                    icon = if (isOfflineMode) {
-                        Icons.Rounded.Save
-                    } else {
-                        when (state.cloudSyncStatus) {
-                            CloudSyncStatus.SAVING, CloudSyncStatus.LOADING -> Icons.Rounded.CloudSync
-                            CloudSyncStatus.ERROR -> Icons.Rounded.CloudOff
-                            else -> Icons.Rounded.CloudDone
-                        }
-                    },
-                    contentDescription = if (isOfflineMode) "Simpan Lokal" else "Simpan Cloud",
-                    tint = when (state.cloudSyncStatus) {
-                        CloudSyncStatus.ERROR -> BerryRed
-                        CloudSyncStatus.SAVING -> SunGold
-                        else -> MeadowGreen
-                    },
-                    tag = "hud_cloud_save_button",
-                    onClick = onSaveCloud
-                )
-                HudCircleButton(
-                    icon = Icons.Rounded.Bedtime,
-                    contentDescription = "Tidur & Hari Berikutnya",
-                    tint = WarmTimber,
-                    tag = "hud_sleep_button",
-                    onClick = onSleepNextDay
-                )
                 Box {
                     HudCircleButton(
-                        icon = Icons.Rounded.Groups,
-                        contentDescription = "Papan Desa & Co-op",
+                        icon = Icons.Rounded.Menu,
+                        contentDescription = "Menu Permainan",
                         tint = WarmTimber,
-                        tag = "hud_village_board_button",
-                        onClick = { onOpenOverlay(ActiveOverlay.VILLAGE_BOARD) }
+                        tag = "hud_menu_button",
+                        onClick = { onOpenOverlay(ActiveOverlay.MENU) }
                     )
-                    if (incomingVisitsCount > 0) {
+                    if (hasUnclaimedTrophy || incomingVisitsCount > 0) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .size(14.dp)
+                                .size(13.dp)
                                 .clip(CircleShape)
-                                .background(BerryRed)
+                                .background(if (incomingVisitsCount > 0) BerryRed else SunGold)
                                 .border(1.5.dp, CreamParchment, CircleShape)
                         )
                     }
@@ -472,17 +390,25 @@ fun GameHud(
         )
 
         // BOTTOM-CENTER: Soil Physics Telemetry + Seed selector strip + Compact Tool Belt
-        val targetPlot = remember(state.player.x, state.player.y, state.player.facing, state.plots) {
-            val reach = 42f
-            val tx = state.player.x + when (state.player.facing) {
-                FacingDir.LEFT -> -reach
-                FacingDir.RIGHT -> reach
-                else -> 0f
+        val targetPlot = remember(state.player.x, state.player.y, state.player.facing, state.cameraYaw, state.isFirstPerson, state.plots) {
+            val reach = 46f
+            val tx = state.player.x + if (state.isFirstPerson) {
+                -kotlin.math.sin(state.cameraYaw) * reach
+            } else {
+                when (state.player.facing) {
+                    FacingDir.LEFT -> -reach
+                    FacingDir.RIGHT -> reach
+                    else -> 0f
+                }
             }
-            val ty = state.player.y + when (state.player.facing) {
-                FacingDir.UP -> -reach
-                FacingDir.DOWN -> reach
-                else -> 0f
+            val ty = state.player.y + if (state.isFirstPerson) {
+                -kotlin.math.cos(state.cameraYaw) * reach
+            } else {
+                when (state.player.facing) {
+                    FacingDir.UP -> -reach
+                    FacingDir.DOWN -> reach
+                    else -> 0f
+                }
             }
             val coord = WorldConfig.findPlotAt(tx, ty) ?: WorldConfig.findPlotAt(state.player.x, state.player.y)
             coord?.let { (c, r) -> state.plots.firstOrNull { it.col == c && it.row == r } }
@@ -682,6 +608,7 @@ fun GameHud(
                         val badgeText = when (tool) {
                             ToolType.WATERING_CAN -> if (toolLv > 1) "L$toolLv ${state.waterLevel}%" else "${state.waterLevel}%"
                             ToolType.SEEDS -> "${state.inventory[state.selectedSeedId] ?: 0}"
+                            ToolType.FERTILIZER -> "${state.inventory["fertilizer"] ?: 0}"
                             ToolType.FEED -> "${state.inventory["feed"] ?: 0}"
                             ToolType.HOE, ToolType.AXE, ToolType.PICKAXE -> if (toolLv > 1) "${tool.shortLabel.take(3)} L$toolLv" else null
                             else -> null
@@ -724,7 +651,7 @@ fun GameHud(
             }
         }
 
-        // BOTTOM-RIGHT: Quick Rustic Menu Icons + Tactile Context Action Button
+        // BOTTOM-RIGHT: Tas & Tactile Context Action Button
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -732,19 +659,8 @@ fun GameHud(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                HudMiniShortcut(Icons.Rounded.MenuBook, "Panduan", "hud_guide_button") {
-                    onOpenOverlay(ActiveOverlay.GUIDE)
-                }
-                HudMiniShortcut(Icons.Rounded.Checkroom, "Kostum", "hud_wardrobe_button") {
-                    onOpenOverlay(ActiveOverlay.WARDROBE)
-                }
-                HudMiniShortcut(Icons.Rounded.SoupKitchen, "Masak", "hud_kitchen_button") {
-                    onOpenOverlay(ActiveOverlay.KITCHEN)
-                }
-                HudMiniShortcut(Icons.Rounded.Backpack, "Tas", "hud_bag_button") {
-                    onOpenOverlay(ActiveOverlay.BAG)
-                }
+            HudMiniShortcut(Icons.Rounded.Backpack, "Tas", "hud_bag_button") {
+                onOpenOverlay(ActiveOverlay.BAG)
             }
 
             // Big tactile Primary Action Button
@@ -752,30 +668,41 @@ fun GameHud(
                 onClick = onPrimaryAction,
                 color = MeadowGreen,
                 shape = CircleShape,
-                shadowElevation = 8.dp,
+                shadowElevation = 10.dp,
                 modifier = Modifier
                     .size(78.dp)
                     .border(3.dp, CreamParchment, CircleShape)
+                    .border(1.dp, DeepForest.copy(alpha = 0.55f), CircleShape)
                     .testTag("primary_action_button")
             ) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFF6BC95B), MeadowGreen, DeepForest)
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.TouchApp,
-                        contentDescription = state.contextActionLabel,
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                    Text(
-                        text = state.contextActionLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.TouchApp,
+                            contentDescription = state.contextActionLabel,
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Text(
+                            text = state.contextActionLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -816,7 +743,7 @@ private fun ValleyMiniMap(
     state: GameWorldUiState,
     onClick: () -> Unit
 ) {
-    val region = WorldConfig.regionNameAt(state.player.x, state.player.y)
+    val region = if (state.inHouseRoom) "Dalam Rumah" else WorldConfig.regionNameAt(state.player.x, state.player.y)
     Surface(
         onClick = onClick,
         color = CreamParchment.copy(alpha = 0.94f),
@@ -937,8 +864,10 @@ private fun ValleyMiniMap(
                 }
 
                 // Player live marker + 3D camera facing ray
-                val px = state.player.x * sx
-                val py = state.player.y * sy
+                val mapPx = if (state.inHouseRoom) WorldConfig.farmhouseDoor.first else state.player.x
+                val mapPy = if (state.inHouseRoom) WorldConfig.farmhouseDoor.second else state.player.y
+                val px = mapPx * sx
+                val py = mapPy * sy
                 val dirX = -kotlin.math.sin(state.cameraYaw)
                 val dirY = -kotlin.math.cos(state.cameraYaw)
                 drawLine(
@@ -1049,9 +978,13 @@ private fun VirtualJoystick(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val baseR = size.minDimension * 0.46f
-            // Soft outer ring
+            // Soft outer ring with subtle radial cushion
             drawCircle(
-                color = Color(0x55FFF8E8),
+                brush = Brush.radialGradient(
+                    listOf(Color(0x66FFF8E8), Color(0x38D9C3A3)),
+                    center = center,
+                    radius = baseR
+                ),
                 radius = baseR,
                 center = center
             )
@@ -1059,18 +992,34 @@ private fun VirtualJoystick(
                 color = Color(0xAA6E4427),
                 radius = baseR,
                 center = center,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4f)
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4.2f)
             )
-            // Tactile thumb knob
+            // Subtle directional pips on outer rim
+            for (angDeg in listOf(0f, 90f, 180f, 270f)) {
+                val rad = angDeg * kotlin.math.PI.toFloat() / 180f
+                val pipPos = Offset(
+                    center.x + kotlin.math.cos(rad) * baseR * 0.78f,
+                    center.y + kotlin.math.sin(rad) * baseR * 0.78f
+                )
+                drawCircle(Color(0x776E4427), 2.8f, pipPos)
+            }
+            // Tactile thumb knob with soft drop shadow & glossy cap
             val knobCenter = center + knobOffset
+            drawCircle(
+                color = Color(0x38241408),
+                radius = baseR * 0.46f,
+                center = knobCenter + Offset(0f, 3f)
+            )
             drawCircle(
                 color = Color(0xEE6E4427),
                 radius = baseR * 0.44f,
                 center = knobCenter
             )
             drawCircle(
-                color = Color(0xEEFFF8E8),
-                radius = baseR * 0.32f,
+                brush = Brush.verticalGradient(
+                    listOf(Color(0xFFFFFCF2), Color(0xFFEBD9BA))
+                ),
+                radius = baseR * 0.33f,
                 center = knobCenter
             )
         }
@@ -1081,6 +1030,7 @@ private fun toolIcon(tool: ToolType): ImageVector = when (tool) {
     ToolType.HOE -> Icons.Rounded.Agriculture
     ToolType.WATERING_CAN -> Icons.Rounded.WaterDrop
     ToolType.SEEDS -> Icons.Rounded.Grass
+    ToolType.FERTILIZER -> Icons.Rounded.Eco
     ToolType.HAND -> Icons.Rounded.PanTool
     ToolType.SICKLE -> Icons.Rounded.ContentCut
     ToolType.AXE -> Icons.Rounded.Forest

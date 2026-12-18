@@ -4,21 +4,41 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Agriculture
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlin.math.hypot
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -163,14 +183,24 @@ private fun FarmGameHost(
                 .background(CreamParchment),
             contentAlignment = Alignment.Center
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = MeadowGreen)
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = if (isOfflineMode) "Memuat kebun lokal…" else "Memuat kebun dari cloud…",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = InkBrown
-                )
+            Surface(
+                color = CreamParchment,
+                shape = RoundedCornerShape(20.dp),
+                shadowElevation = 8.dp,
+                modifier = Modifier.padding(24.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CircularProgressIndicator(color = MeadowGreen)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = if (isOfflineMode) "Membuka gerbang kebun…" else "Memuat kebun lembah…",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = InkBrown
+                    )
+                }
             }
         }
         return
@@ -185,6 +215,50 @@ private fun FarmGameHost(
         return
     }
 
+    // Smooth Harvest Moon-style doorway iris transition for House Room, Barn, and Mine Cave!
+    var renderedOverlay by remember { mutableStateOf(state.activeOverlay) }
+    var prevInHouseRoom by remember { mutableStateOf(state.inHouseRoom) }
+    var doorTransitionLabel by remember { mutableStateOf("Memasuki Rumah Petani…") }
+    var doorTransitionIcon by remember { mutableStateOf(Icons.Rounded.Home) }
+    val doorCurtain = remember { Animatable(0f) }
+
+    LaunchedEffect(state.inHouseRoom) {
+        if (state.inHouseRoom != prevInHouseRoom) {
+            doorTransitionIcon = Icons.Rounded.Home
+            doorTransitionLabel = if (state.inHouseRoom) "Masuk ke Rumah Petani…" else "Keluar ke Halaman…"
+            prevInHouseRoom = state.inHouseRoom
+            doorCurtain.snapTo(0.95f)
+            doorCurtain.animateTo(0f, animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing))
+        }
+    }
+
+    LaunchedEffect(state.activeOverlay) {
+        val target = state.activeOverlay
+        val enteringBarn = target == ActiveOverlay.BARN_INTERIOR && renderedOverlay == ActiveOverlay.NONE
+        val exitingBarn = renderedOverlay == ActiveOverlay.BARN_INTERIOR && target == ActiveOverlay.NONE
+        val enteringMine = target == ActiveOverlay.MINE && renderedOverlay == ActiveOverlay.NONE
+        val exitingMine = renderedOverlay == ActiveOverlay.MINE && target == ActiveOverlay.NONE
+        when {
+            enteringBarn || exitingBarn -> {
+                doorTransitionIcon = Icons.Rounded.Agriculture
+                doorTransitionLabel = if (enteringBarn) "Masuk ke Kandang Ternak…" else "Keluar ke Padang Ternak…"
+                doorCurtain.animateTo(1f, animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing))
+                renderedOverlay = target
+                doorCurtain.animateTo(0f, animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing))
+            }
+            enteringMine || exitingMine -> {
+                doorTransitionIcon = Icons.Rounded.Landscape
+                doorTransitionLabel = if (enteringMine) "Memasuki Gua Tambang…" else "Kembali ke Lereng Lembah…"
+                doorCurtain.animateTo(1f, animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing))
+                renderedOverlay = target
+                doorCurtain.animateTo(0f, animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing))
+            }
+            else -> {
+                renderedOverlay = target
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         GameCanvasView(
             state = state,
@@ -192,7 +266,7 @@ private fun FarmGameHost(
             onZoomCamera = { factor -> viewModel.zoomCamera(factor) }
         )
 
-        if (state.activeOverlay == ActiveOverlay.NONE) {
+        if (renderedOverlay == ActiveOverlay.NONE && doorCurtain.value < 0.7f) {
             GameHud(
                 state = state,
                 isOfflineMode = isOfflineMode,
@@ -202,18 +276,12 @@ private fun FarmGameHost(
                 onSelectTool = { viewModel.selectTool(it) },
                 onSelectSeed = { viewModel.selectSeed(it) },
                 onOpenOverlay = { viewModel.openOverlay(it) },
-                onSleepNextDay = { viewModel.sleepNextDay() },
-                onSaveCloud = { viewModel.saveNowToCloud() },
-                onToggleAudio = { viewModel.toggleAudioMute() },
-                onOrbitCamera = { dYaw, dPitch -> viewModel.orbitCamera(dYaw, dPitch) },
-                onToggleCameraAngle = { viewModel.toggleCameraPitchPreset() },
-                onZoomCamera = { factor -> viewModel.zoomCamera(factor) },
                 onToggleSprinkler = { viewModel.placeSprinklerOnTargetPlot() },
                 onDismissBanner = { viewModel.clearBanner() }
             )
         }
 
-        when (state.activeOverlay) {
+        when (renderedOverlay) {
             ActiveOverlay.BAG -> BagOverlay(
                 state = state,
                 onEat = { viewModel.eatItem(it) },
@@ -239,15 +307,26 @@ private fun FarmGameHost(
                 onDismiss = { viewModel.closeOverlay() },
                 onConfirm = { viewModel.updateAppearanceInGame(it) }
             )
-            ActiveOverlay.HOUSE_INTERIOR -> HouseInteriorOverlay(
-                state = state,
-                onSleep = { viewModel.sleepNextDay() },
-                onOpenKitchen = { viewModel.openOverlay(ActiveOverlay.KITCHEN) },
-                onOpenWardrobe = { viewModel.openOverlay(ActiveOverlay.WARDROBE) },
-                onBuyFurniture = { viewModel.buyFurniture(it) },
-                onUpgradeHouse = { viewModel.upgradeHouse() },
-                onClose = { viewModel.closeOverlay() }
-            )
+            ActiveOverlay.HOUSE_INTERIOR -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val s = 1f - doorCurtain.value * 0.05f
+                        scaleX = s
+                        scaleY = s
+                        alpha = (1f - doorCurtain.value * 0.35f).coerceIn(0f, 1f)
+                    }
+            ) {
+                HouseInteriorOverlay(
+                    state = state,
+                    onSleep = { viewModel.sleepNextDay() },
+                    onOpenKitchen = { viewModel.openOverlay(ActiveOverlay.KITCHEN) },
+                    onOpenWardrobe = { viewModel.openOverlay(ActiveOverlay.WARDROBE) },
+                    onBuyFurniture = { viewModel.buyFurniture(it) },
+                    onUpgradeHouse = { viewModel.upgradeHouse() },
+                    onClose = { viewModel.closeOverlay() }
+                )
+            }
             ActiveOverlay.BARN_INTERIOR -> BarnInteriorOverlay(
                 state = state,
                 onCareAll = { viewModel.careAllAnimalsInBarn() },
@@ -301,7 +380,6 @@ private fun FarmGameHost(
                 boardState = boardState,
                 incomingVisits = incomingVisits,
                 onSaveNow = { viewModel.saveNowToCloud() },
-                onOpenWardrobe = { viewModel.openOverlay(ActiveOverlay.WARDROBE) },
                 onClaimVisit = { viewModel.claimIncomingVisit(it) },
                 onVisitFriend = { viewModel.openFriendFarm(it) },
                 onUpgradeToOnline = {
@@ -324,14 +402,113 @@ private fun FarmGameHost(
                 },
                 onClose = { viewModel.closeOverlay() }
             )
+            ActiveOverlay.MENU -> MenuOverlay(
+                state = state,
+                isOfflineMode = isOfflineMode,
+                incomingVisitsCount = incomingVisits.size,
+                onToggleCamera = { viewModel.toggleFirstPersonMode() },
+                onToggleAudio = { viewModel.toggleAudioMute() },
+                onSaveNow = { viewModel.saveNowToCloud() },
+                onSleepNextDay = { viewModel.sleepNextDay() },
+                onOpenOverlay = { viewModel.openOverlay(it) },
+                onSignOutOrExit = {
+                    if (isOfflineMode) {
+                        viewModel.saveNowToCloud()
+                        onExitOffline()
+                    } else {
+                        signOutGoogle(credentialManager, scope)
+                    }
+                },
+                onClose = { viewModel.closeOverlay() }
+            )
             ActiveOverlay.WORLD_MAP -> WorldMapOverlay(
                 state = state,
+                onFastTravel = { tx, ty, label -> viewModel.fastTravelTo(tx, ty, label) },
                 onClose = { viewModel.closeOverlay() }
             )
             ActiveOverlay.GUIDE -> FarmGuideOverlay(
                 onClose = { viewModel.closeOverlay() }
             )
+            ActiveOverlay.DAILY_SUMMARY -> {
+                val report = state.dailySummary
+                if (report != null) {
+                    DailySummaryOverlay(
+                        report = report,
+                        onClose = { viewModel.closeOverlay() }
+                    )
+                }
+            }
+            ActiveOverlay.TV_FORECAST -> TvForecastOverlay(
+                state = state,
+                onClose = { viewModel.closeOverlay() }
+            )
+            ActiveOverlay.ARTISAN_MAKER -> ArtisanMakerOverlay(
+                state = state,
+                onCraft = { viewModel.craftArtisanItem(it) },
+                onClose = { viewModel.closeOverlay() }
+            )
+            ActiveOverlay.TROPHIES -> TrophiesOverlay(
+                state = state,
+                onClaimTrophy = { viewModel.claimTrophy(it) },
+                onClose = { viewModel.closeOverlay() }
+            )
             ActiveOverlay.NONE -> Unit
+        }
+
+        if (doorCurtain.value > 0.01f) {
+            val curtain = doorCurtain.value
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val maxR = hypot(size.width, size.height) * 0.56f
+                    val holeR = maxR * (1f - curtain).coerceIn(0f, 1f)
+                    val irisPath = Path().apply {
+                        fillType = PathFillType.EvenOdd
+                        addRect(Rect(0f, 0f, size.width, size.height))
+                        if (holeR > 1f) {
+                            addOval(
+                                Rect(
+                                    size.width * 0.5f - holeR,
+                                    size.height * 0.5f - holeR,
+                                    size.width * 0.5f + holeR,
+                                    size.height * 0.5f + holeR
+                                )
+                            )
+                        }
+                    }
+                    drawPath(irisPath, Color(0xFF1F140D).copy(alpha = (0.78f + curtain * 0.22f).coerceIn(0f, 1f)))
+                }
+                if (curtain > 0.55f) {
+                    val emblemAlpha = ((curtain - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                    Surface(
+                        color = Color(0xFF4B2F1B).copy(alpha = 0.94f * emblemAlpha),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .graphicsLayer { alpha = emblemAlpha }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = doorTransitionIcon,
+                                contentDescription = null,
+                                tint = Color(0xFFFFE082),
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = doorTransitionLabel,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color(0xFFFFF5E1)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

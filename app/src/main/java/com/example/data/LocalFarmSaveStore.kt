@@ -64,7 +64,8 @@ class LocalFarmSaveStore(context: Context) {
                                 stage = p.optInt("stage", 0).coerceIn(0, 4),
                                 growth = p.optDouble("growth", 0.0).toFloat().coerceIn(0f, 1f),
                                 health = p.optDouble("health", 1.0).toFloat().coerceIn(0f, 1f),
-                                hasWeed = p.optBoolean("hasWeed", false)
+                                hasWeed = p.optBoolean("hasWeed", false),
+                                fertilized = p.optBoolean("fertilized", false)
                             )
                         )
                     }
@@ -131,6 +132,18 @@ class LocalFarmSaveStore(context: Context) {
                     }
                 }
             }
+            val trophyArr = root.optJSONArray("claimedTrophyIds")
+            val claimedTrophies = buildList {
+                if (trophyArr != null) {
+                    for (i in 0 until trophyArr.length()) {
+                        val s = trophyArr.optString(i, "")
+                        if (s.isNotBlank()) add(s)
+                    }
+                }
+            }
+            val tomorrowWeather = WeatherType.entries.firstOrNull {
+                it.name == root.optString("tomorrowWeather", "CERAH")
+            } ?: WeatherType.CERAH
 
             LoadedFarmCloudData(
                 exists = true,
@@ -149,8 +162,8 @@ class LocalFarmSaveStore(context: Context) {
                 energy = root.optInt("energy", 100).coerceIn(0, 200),
                 maxEnergy = root.optInt("maxEnergy", 100).coerceIn(50, 200),
                 waterLevel = root.optInt("waterLevel", 100).coerceIn(0, 100),
-                playerX = root.optDouble("playerX", 720.0).toFloat().coerceIn(80f, 5120f),
-                playerY = root.optDouble("playerY", 840.0).toFloat().coerceIn(420f, 3120f),
+                playerX = root.optDouble("playerX", 720.0).toFloat().coerceIn(80f, 6720f),
+                playerY = root.optDouble("playerY", 840.0).toFloat().coerceIn(110f, 3720f),
                 inventory = inventory,
                 plots = plots,
                 animals = animals,
@@ -166,7 +179,16 @@ class LocalFarmSaveStore(context: Context) {
                 completedQuestIds = completedQuests,
                 festivalWins = root.optInt("festivalWins", 0).coerceAtLeast(0),
                 lastFestivalDayAttended = root.optInt("lastFestivalDayAttended", 0).coerceAtLeast(0),
-                spouseNpcId = root.optString("spouseNpcId", "").take(32)
+                lastShrineDay = root.optInt("lastShrineDay", 0).coerceAtLeast(0),
+                spouseNpcId = root.optString("spouseNpcId", "").take(32),
+                tomorrowWeather = tomorrowWeather,
+                dogName = root.optString("dogName", "Pipo").take(20).ifBlank { "Pipo" },
+                dogAffection = root.optInt("dogAffection", 2).coerceIn(0, 20),
+                dogPettedToday = root.optBoolean("dogPettedToday", false),
+                todayEarned = root.optInt("todayEarned", 0).coerceAtLeast(0),
+                todayHarvested = root.optInt("todayHarvested", 0).coerceAtLeast(0),
+                itemsCrafted = root.optInt("itemsCrafted", 0).coerceAtLeast(0),
+                claimedTrophyIds = claimedTrophies
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to read local offline save", e)
@@ -192,8 +214,8 @@ class LocalFarmSaveStore(context: Context) {
                 put("energy", state.energy.coerceIn(0, 200))
                 put("maxEnergy", state.maxEnergy.coerceIn(50, 200))
                 put("waterLevel", state.waterLevel.coerceIn(0, 100))
-                put("playerX", state.player.x.toDouble())
-                put("playerY", state.player.y.toDouble())
+                put("playerX", (if (state.inHouseRoom) state.savedOutsideX else state.player.x).toDouble())
+                put("playerY", (if (state.inHouseRoom) state.savedOutsideY else state.player.y).toDouble())
                 put("totalEarned", state.totalEarned)
                 put("cropsHarvested", state.cropsHarvested)
                 put("dishesCooked", state.dishesCooked)
@@ -202,7 +224,19 @@ class LocalFarmSaveStore(context: Context) {
                 put("barnLevel", state.barnLevel)
                 put("festivalWins", state.festivalWins)
                 put("lastFestivalDayAttended", state.lastFestivalDayAttended)
+                put("lastShrineDay", state.lastShrineDay)
                 put("spouseNpcId", state.spouseNpcId)
+                put("tomorrowWeather", state.tomorrowWeather.name)
+                put("dogName", state.dogName)
+                put("dogAffection", state.dogAffection)
+                put("dogPettedToday", state.dogPettedToday)
+                put("todayEarned", state.todayEarned)
+                put("todayHarvested", state.todayHarvested)
+                put("itemsCrafted", state.itemsCrafted)
+
+                val trophyArr = JSONArray()
+                state.claimedTrophyIds.forEach { trophyArr.put(it) }
+                put("claimedTrophyIds", trophyArr)
 
                 val furnArr = JSONArray()
                 state.ownedFurniture.forEach { furnArr.put(it) }
@@ -240,6 +274,7 @@ class LocalFarmSaveStore(context: Context) {
                             put("growth", p.growth.toDouble())
                             put("health", p.health.toDouble())
                             put("hasWeed", p.hasWeed)
+                            put("fertilized", p.fertilized)
                         }
                     )
                 }

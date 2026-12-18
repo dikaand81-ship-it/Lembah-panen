@@ -114,9 +114,10 @@ fun DrawScope.drawItemArtwork(
         }
 
         itemId == "tomato" -> {
-            drawCircle(Color(0xFFE03E32), r * 0.68f, Offset(cx, cy + r * 0.10f))
+            drawCircle(Color(0xFFC93026), r * 0.68f, Offset(cx, cy + r * 0.12f))
+            drawCircle(Color(0xFFE84638), r * 0.60f, Offset(cx - r * 0.04f, cy + r * 0.06f))
             drawCircle(outline, r * 0.68f, Offset(cx, cy + r * 0.10f), style = Stroke((r * 0.11f).coerceAtLeast(1.2f)))
-            drawCircle(Color(0xFFFF8F82), r * 0.20f, Offset(cx - r * 0.24f, cy - r * 0.12f))
+            drawCircle(Color(0xFFFFA89E), r * 0.18f, Offset(cx - r * 0.24f, cy - r * 0.10f))
             drawLeafPlume(cx, cy - r * 0.52f, r * 0.44f, Color(0xFF3B8C40))
         }
 
@@ -163,9 +164,33 @@ fun DrawScope.drawItemArtwork(
             drawRoundRect(Color(0xFF3A7B3B), Offset(cx - r * 0.14f, cy - r * 0.78f), Size(r * 0.28f, r * 0.34f), CornerRadius(r * 0.08f, r * 0.08f))
         }
 
+        itemId == "tea_leaf" -> {
+            drawLeafPlume(cx, cy + r * 0.22f, r * 0.88f, Color(0xFF2F8A3A))
+            drawOval(Color(0xFF63CC57), Offset(cx - r * 0.58f, cy - r * 0.28f), Size(r * 0.74f, r * 0.46f))
+            drawOval(Color(0xFF4FB346), Offset(cx - r * 0.14f, cy - r * 0.48f), Size(r * 0.76f, r * 0.48f))
+            drawCircle(Color(0xFFB5F598), r * 0.16f, Offset(cx + r * 0.16f, cy - r * 0.32f))
+        }
+
+        itemId == "blueberry" -> {
+            drawLeafPlume(cx, cy - r * 0.44f, r * 0.46f, Color(0xFF3B8C40))
+            drawCircle(Color(0xFF324EB8), r * 0.44f, Offset(cx - r * 0.28f, cy + r * 0.18f))
+            drawCircle(Color(0xFF4868E8), r * 0.46f, Offset(cx + r * 0.26f, cy + r * 0.16f))
+            drawCircle(Color(0xFF5A7AFF), r * 0.48f, Offset(cx, cy - r * 0.08f))
+            drawCircle(Color(0xFFB3C7FF), r * 0.14f, Offset(cx - r * 0.16f, cy - r * 0.22f))
+        }
+
+        itemId == "watermelon" -> {
+            drawCircle(Color(0xFF2E8B57), r * 0.74f, Offset(cx, cy + r * 0.04f))
+            drawArc(Color(0xFF1A5433), 240f, 60f, false, Offset(cx - r * 0.62f, cy - r * 0.62f), Size(r * 1.24f, r * 1.28f), style = Stroke((r * 0.14f).coerceAtLeast(1.4f)))
+            drawArc(Color(0xFF1A5433), 60f, 60f, false, Offset(cx - r * 0.62f, cy - r * 0.62f), Size(r * 1.24f, r * 1.28f), style = Stroke((r * 0.14f).coerceAtLeast(1.4f)))
+            drawCircle(outline, r * 0.74f, Offset(cx, cy + r * 0.04f), style = Stroke((r * 0.11f).coerceAtLeast(1.2f)))
+            drawCircle(Color(0xFF7BE08E), r * 0.16f, Offset(cx - r * 0.28f, cy - r * 0.22f))
+        }
+
         // Animal products & Fishing
         itemId == "egg" -> {
-            drawOval(Color(0xFFFFF4DA), Offset(cx - r * 0.52f, cy - r * 0.68f), Size(r * 1.04f, r * 1.36f))
+            drawOval(Color(0xFFEEDDB8), Offset(cx - r * 0.52f, cy - r * 0.66f), Size(r * 1.04f, r * 1.36f))
+            drawOval(Color(0xFFFFF8E8), Offset(cx - r * 0.46f, cy - r * 0.62f), Size(r * 0.88f, r * 1.20f))
             drawOval(outline, Offset(cx - r * 0.52f, cy - r * 0.68f), Size(r * 1.04f, r * 1.36f), style = Stroke((r * 0.11f).coerceAtLeast(1.2f)))
             drawCircle(Color.White, r * 0.18f, Offset(cx - r * 0.18f, cy - r * 0.24f))
         }
@@ -187,8 +212,67 @@ fun DrawScope.drawItemArtwork(
             }
         }
 
+        itemId == "wool" -> {
+            val puffCol = Color(0xFFFFFCF3)
+            for ((ox, oy, rad) in listOf(
+                Triple(-0.32f, 0.05f, 0.38f),
+                Triple(0.32f, 0.05f, 0.38f),
+                Triple(0f, -0.26f, 0.42f),
+                Triple(0f, 0.22f, 0.42f)
+            )) {
+                drawCircle(puffCol, r * rad, Offset(cx + ox * r, cy + oy * r))
+                drawCircle(outline, r * rad, Offset(cx + ox * r, cy + oy * r), style = Stroke((r * 0.08f).coerceAtLeast(1f)))
+            }
+            drawCircle(puffCol, r * 0.44f, Offset(cx, cy))
+        }
+
+        itemId == "cheese" -> {
+            val wedge = Path().apply {
+                moveTo(cx - r * 0.72f, cy + r * 0.45f)
+                lineTo(cx + r * 0.72f, cy + r * 0.45f)
+                lineTo(cx + r * 0.72f, cy - r * 0.15f)
+                lineTo(cx - r * 0.28f, cy - r * 0.58f)
+                close()
+            }
+            drawPath(wedge, Color(0xFFF7CA44))
+            drawPath(wedge, outline, style = Stroke((r * 0.10f).coerceAtLeast(1.1f)))
+            drawCircle(Color(0xFFD99A1E), r * 0.14f, Offset(cx + r * 0.18f, cy + r * 0.18f))
+            drawCircle(Color(0xFFD99A1E), r * 0.10f, Offset(cx - r * 0.24f, cy + r * 0.12f))
+        }
+
+        itemId == "mayonnaise" -> {
+            drawRoundRect(Color(0xFFFFF4C2), Offset(cx - r * 0.46f, cy - r * 0.36f), Size(r * 0.92f, r * 1.10f), CornerRadius(r * 0.24f, r * 0.24f))
+            drawRoundRect(Color(0xFFE05248), Offset(cx - r * 0.34f, cy - r * 0.68f), Size(r * 0.68f, r * 0.34f), CornerRadius(r * 0.12f, r * 0.12f))
+            drawRoundRect(outline, Offset(cx - r * 0.46f, cy - r * 0.36f), Size(r * 0.92f, r * 1.10f), CornerRadius(r * 0.24f, r * 0.24f), style = Stroke((r * 0.10f).coerceAtLeast(1.1f)))
+            drawCircle(Color(0xFFFFE57F), r * 0.22f, Offset(cx, cy + r * 0.20f))
+        }
+
+        itemId == "yarn" -> {
+            drawCircle(Color(0xFFFF9DB5), r * 0.64f, Offset(cx, cy))
+            drawCircle(outline, r * 0.64f, Offset(cx, cy), style = Stroke((r * 0.10f).coerceAtLeast(1.1f)))
+            drawArc(Color(0xFFD95B7A), 20f, 140f, false, Offset(cx - r * 0.48f, cy - r * 0.44f), Size(r * 0.96f, r * 0.88f), style = Stroke((r * 0.10f).coerceAtLeast(1f)))
+            drawArc(Color(0xFFFFD1DD), 190f, 130f, false, Offset(cx - r * 0.44f, cy - r * 0.28f), Size(r * 0.88f, r * 0.68f), style = Stroke((r * 0.10f).coerceAtLeast(1f)))
+        }
+
+        itemId == "truffle_oil" -> {
+            drawRoundRect(Color(0xFFD99A3B), Offset(cx - r * 0.48f, cy - r * 0.24f), Size(r * 0.96f, r * 1.00f), CornerRadius(r * 0.28f, r * 0.28f))
+            drawRect(Color(0xFFC27E24), Offset(cx - r * 0.22f, cy - r * 0.62f), Size(r * 0.44f, r * 0.40f))
+            drawRoundRect(Color(0xFF7D4E24), Offset(cx - r * 0.26f, cy - r * 0.78f), Size(r * 0.52f, r * 0.22f), CornerRadius(r * 0.08f, r * 0.08f))
+            drawRoundRect(outline, Offset(cx - r * 0.48f, cy - r * 0.24f), Size(r * 0.96f, r * 1.00f), CornerRadius(r * 0.28f, r * 0.28f), style = Stroke((r * 0.10f).coerceAtLeast(1.1f)))
+            drawCircle(Color(0xFFFFE57F), r * 0.18f, Offset(cx - r * 0.12f, cy + r * 0.14f))
+        }
+
+        itemId == "green_tea" -> {
+            drawRoundRect(Color(0xFFFAF5E8), Offset(cx - r * 0.52f, cy - r * 0.28f), Size(r * 1.04f, r * 0.94f), CornerRadius(r * 0.24f, r * 0.24f))
+            drawOval(Color(0xFF56B85C), Offset(cx - r * 0.44f, cy - r * 0.36f), Size(r * 0.88f, r * 0.34f))
+            drawRoundRect(outline, Offset(cx - r * 0.52f, cy - r * 0.28f), Size(r * 1.04f, r * 0.94f), CornerRadius(r * 0.24f, r * 0.24f), style = Stroke((r * 0.10f).coerceAtLeast(1.1f)))
+            drawLine(Color(0xBBFFFFFF), Offset(cx - r * 0.18f, cy - r * 0.48f), Offset(cx - r * 0.10f, cy - r * 0.82f), strokeWidth = (r * 0.10f).coerceAtLeast(1.1f), cap = StrokeCap.Round)
+            drawLine(Color(0xBBFFFFFF), Offset(cx + r * 0.18f, cy - r * 0.48f), Offset(cx + r * 0.26f, cy - r * 0.82f), strokeWidth = (r * 0.10f).coerceAtLeast(1.1f), cap = StrokeCap.Round)
+        }
+
         itemId == "fish_carp" || itemId == "fish_catfish" -> {
             val fishCol = if (itemId == "fish_catfish") Color(0xFF546873) else Color(0xFFE88635)
+            val bellyCol = if (itemId == "fish_catfish") Color(0xFF8CA0AB) else Color(0xFFFFC178)
             val tail = Path().apply {
                 moveTo(cx - r * 0.42f, cy)
                 lineTo(cx - r * 0.84f, cy - r * 0.42f)
@@ -197,6 +281,7 @@ fun DrawScope.drawItemArtwork(
             }
             drawPath(tail, fishCol)
             drawOval(fishCol, Offset(cx - r * 0.52f, cy - r * 0.42f), Size(r * 1.24f, r * 0.84f))
+            drawOval(bellyCol, Offset(cx - r * 0.34f, cy + r * 0.04f), Size(r * 0.82f, r * 0.28f))
             drawOval(outline, Offset(cx - r * 0.52f, cy - r * 0.42f), Size(r * 1.24f, r * 0.84f), style = Stroke((r * 0.10f).coerceAtLeast(1.1f)))
             drawCircle(Color.White, r * 0.14f, Offset(cx + r * 0.36f, cy - r * 0.10f))
             drawCircle(Color(0xFF1E1B18), r * 0.07f, Offset(cx + r * 0.39f, cy - r * 0.10f))
@@ -288,13 +373,40 @@ fun DrawScope.drawItemArtwork(
             drawCircle(Color(0xFF7BE0FF), r * 0.18f, Offset(cx, cy))
         }
 
+        itemId == "fertilizer" -> {
+            drawRoundRect(Color(0xFF4CA84A), Offset(cx - r * 0.56f, cy - r * 0.48f), Size(r * 1.12f, r * 1.24f), CornerRadius(r * 0.24f, r * 0.24f))
+            drawRoundRect(outline, Offset(cx - r * 0.56f, cy - r * 0.48f), Size(r * 1.12f, r * 1.24f), CornerRadius(r * 0.24f, r * 0.24f), style = Stroke((r * 0.10f).coerceAtLeast(1.1f)))
+            drawLeafPlume(cx, cy + r * 0.08f, r * 0.42f, Color(0xFFFFE57F))
+        }
+
+        itemId == "wild_mushroom" -> {
+            drawRoundRect(Color(0xFFF5E6C8), Offset(cx - r * 0.22f, cy + r * 0.04f), Size(r * 0.44f, r * 0.64f), CornerRadius(r * 0.12f, r * 0.12f))
+            drawArc(Color(0xFFD94A38), 180f, 180f, true, Offset(cx - r * 0.72f, cy - r * 0.58f), Size(r * 1.44f, r * 1.32f))
+            drawCircle(Color(0xFFFFF5E1), r * 0.14f, Offset(cx - r * 0.28f, cy - r * 0.24f))
+            drawCircle(Color(0xFFFFF5E1), r * 0.11f, Offset(cx + r * 0.24f, cy - r * 0.16f))
+        }
+
+        itemId == "wild_berry" -> {
+            drawLeafPlume(cx, cy - r * 0.42f, r * 0.42f, Color(0xFF4CA84A))
+            drawCircle(Color(0xFF6A4C93), r * 0.34f, Offset(cx - r * 0.22f, cy + r * 0.12f))
+            drawCircle(Color(0xFF8C6BB1), r * 0.34f, Offset(cx + r * 0.22f, cy + r * 0.16f))
+            drawCircle(Color(0xFF5A3D82), r * 0.34f, Offset(cx, cy - r * 0.14f))
+        }
+
+        itemId == "mountain_herb" -> {
+            drawLeafPlume(cx, cy + r * 0.12f, r * 0.78f, Color(0xFF43A047))
+            drawCircle(Color(0xFFA5F09E), r * 0.16f, Offset(cx, cy - r * 0.42f))
+        }
+
         // Cooked Dishes
         itemId.startsWith("dish_") -> {
-            // Plate
-            drawOval(Color(0xFFFFFDF7), Offset(cx - r * 0.80f, cy - r * 0.26f), Size(r * 1.60f, r * 0.96f))
+            // Plate rim + inner shadow
+            drawOval(Color(0xFFEBE4D4), Offset(cx - r * 0.80f, cy - r * 0.24f), Size(r * 1.60f, r * 0.96f))
+            drawOval(Color(0xFFFFFDF7), Offset(cx - r * 0.72f, cy - r * 0.26f), Size(r * 1.44f, r * 0.84f))
             drawOval(Color(0xFFC2B7A3), Offset(cx - r * 0.80f, cy - r * 0.26f), Size(r * 1.60f, r * 0.96f), style = Stroke((r * 0.10f).coerceAtLeast(1.1f)))
-            // Meal mound
+            // Meal mound + garnish dot
             drawOval(accentColor, Offset(cx - r * 0.52f, cy - r * 0.34f), Size(r * 1.04f, r * 0.68f))
+            drawCircle(Color(0xFF56B84C), r * 0.13f, Offset(cx, cy - r * 0.24f))
             // Rising steam curls
             for (sx in listOf(-0.26f, 0f, 0.26f)) {
                 drawLine(

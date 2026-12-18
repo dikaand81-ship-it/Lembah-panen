@@ -40,6 +40,7 @@ enum class ToolType(val label: String, val shortLabel: String) {
     AXE("Kapak", "Kapak"),
     PICKAXE("Beliung", "Beliung"),
     FEED("Pakan", "Pakan"),
+    FERTILIZER("Pupuk", "Pupuk"),
     FISHING_ROD("Pancing", "Pancing")
 }
 
@@ -100,7 +101,8 @@ enum class AnimalType(
 ) {
     CHICKEN("Ayam", 220, "egg", "Telur Segar", 0.7f, 68f),
     COW("Sapi", 680, "milk", "Susu Segar", 2.2f, 40f),
-    PIG("Babi", 520, "truffle", "Jamur Truffle", 1.6f, 48f)
+    PIG("Babi", 520, "truffle", "Jamur Truffle", 1.6f, 48f),
+    SHEEP("Domba", 460, "wool", "Bulu Domba Wol", 1.5f, 44f)
 }
 
 object GameCatalog {
@@ -112,7 +114,10 @@ object GameCatalog {
         CropType("tomato", "Tomat", "seed_tomato", 65, 130, 4, true, 18, Color(0xFFE03E32), Color(0xFF3B8C40)),
         CropType("corn", "Jagung", "seed_corn", 75, 155, 5, true, 24, Color(0xFFF5C83B), Color(0xFF4D9E3E)),
         CropType("strawberry", "Stroberi", "seed_strawberry", 90, 210, 4, true, 22, Color(0xFFE63956), Color(0xFF3A9149)),
-        CropType("pumpkin", "Labu", "seed_pumpkin", 110, 320, 5, false, 30, Color(0xFFE9791E), Color(0xFF3A7B3B))
+        CropType("pumpkin", "Labu", "seed_pumpkin", 110, 320, 5, false, 30, Color(0xFFE9791E), Color(0xFF3A7B3B)),
+        CropType("tea_leaf", "Daun Teh", "seed_tea_leaf", 85, 135, 3, true, 16, Color(0xFF53B848), Color(0xFF2F7D38)),
+        CropType("blueberry", "Bluberi", "seed_blueberry", 95, 225, 4, true, 24, Color(0xFF4263EB), Color(0xFF3B8C40)),
+        CropType("watermelon", "Semangka", "seed_watermelon", 125, 360, 5, false, 36, Color(0xFF2E8B57), Color(0xFF3E9C47))
     )
 
     val cropById: Map<String, CropType> = crops.associateBy { it.id }
@@ -198,6 +203,36 @@ object GameCatalog {
             sellPrice = 780,
             description = "Masakan istimewa beraroma harum jamur truffle.",
             accentColor = Color(0xFFA87D52)
+        ),
+        RecipeDef(
+            id = "r_cheesecake",
+            resultItemId = "dish_cheesecake",
+            name = "Kue Keju Desa",
+            ingredients = mapOf("cheese" to 1, "egg" to 1),
+            staminaRestore = 85,
+            sellPrice = 560,
+            description = "Kue keju lembut dari hasil olahan susu lembah.",
+            accentColor = Color(0xFFF6D365)
+        ),
+        RecipeDef(
+            id = "r_valley_tea",
+            resultItemId = "dish_valley_tea",
+            name = "Teh Susu Hangat",
+            ingredients = mapOf("tea_leaf" to 1, "milk" to 1),
+            staminaRestore = 68,
+            sellPrice = 410,
+            description = "Teh hijau seduh susu hangat, memulihkan lelah seketika.",
+            accentColor = Color(0xFF70C178)
+        ),
+        RecipeDef(
+            id = "r_melon_sorbet",
+            resultItemId = "dish_melon_sorbet",
+            name = "Sorbet Semangka Beri",
+            ingredients = mapOf("watermelon" to 1, "blueberry" to 1),
+            staminaRestore = 92,
+            sellPrice = 740,
+            description = "Pencuci mulut segar manis buah kebun lembah.",
+            accentColor = Color(0xFFFF6B7A)
         )
     )
 
@@ -233,10 +268,20 @@ object GameCatalog {
         put("egg", ItemDef("egg", "Telur Segar", ItemCategory.ANIMAL_PRODUCT, 75, staminaRestore = 18, accentColor = Color(0xFFFFF3D4), description = "Telur hangat dari ayam bahagia."))
         put("milk", ItemDef("milk", "Susu Segar", ItemCategory.ANIMAL_PRODUCT, 145, staminaRestore = 28, accentColor = Color(0xFFF5FAFF), description = "Susu murni bergizi dari sapi perah."))
         put("truffle", ItemDef("truffle", "Jamur Truffle", ItemCategory.ANIMAL_PRODUCT, 260, staminaRestore = 32, accentColor = Color(0xFF7D5A44), description = "Jamur langka temuan babi di tanah lembab."))
+        put("wool", ItemDef("wool", "Bulu Domba Wol", ItemCategory.ANIMAL_PRODUCT, 190, accentColor = Color(0xFFF9F6EE), description = "Wol lembut domba, bisa dipintal menjadi Benang Wol bernilai tinggi."))
+        put("cheese", ItemDef("cheese", "Keju Lembah", ItemCategory.ANIMAL_PRODUCT, 275, staminaRestore = 40, accentColor = Color(0xFFF7CA44), description = "Keju gurih olahan susu sapi di Mesin Olahan."))
+        put("mayonnaise", ItemDef("mayonnaise", "Mayones Emas", ItemCategory.ANIMAL_PRODUCT, 170, staminaRestore = 25, accentColor = Color(0xFFFFEFA8), description = "Mayones creamy olahan telur segar."))
+        put("yarn", ItemDef("yarn", "Benang Wol Halus", ItemCategory.ANIMAL_PRODUCT, 360, accentColor = Color(0xFFFFB7C5), description = "Gulungan benang wol lembut hasil alat tenun."))
+        put("truffle_oil", ItemDef("truffle_oil", "Minyak Truffle", ItemCategory.ANIMAL_PRODUCT, 590, accentColor = Color(0xFFD99A3B), description = "Minyak truffle emas mewah bernilai jual sangat tinggi."))
+        put("green_tea", ItemDef("green_tea", "Teh Hijau Lembah", ItemCategory.COOKED, 230, staminaRestore = 45, accentColor = Color(0xFF56B85C), description = "Seduhan teh hijau aromatik dari daun teh kebun."))
         put("fish_carp", ItemDef("fish_carp", "Ikan Mas Sungai", ItemCategory.ANIMAL_PRODUCT, 120, staminaRestore = 24, accentColor = Color(0xFFE88635), description = "Ikan sungai lincah hasil pancingan."))
         put("fish_catfish", ItemDef("fish_catfish", "Ikan Lele Lembah", ItemCategory.ANIMAL_PRODUCT, 165, staminaRestore = 28, accentColor = Color(0xFF546873), description = "Sering muncul saat sungai deras atau hujan."))
         put("feed", ItemDef("feed", "Pakan Ternak", ItemCategory.SUPPLY, 10, buyPrice = 20, accentColor = Color(0xFFDDB05B), description = "Taburkan di kandang agar ayam, sapi, dan babi kenyang."))
+        put("fertilizer", ItemDef("fertilizer", "Pupuk Subur", ItemCategory.SUPPLY, 15, buyPrice = 35, accentColor = Color(0xFF7CB342), description = "Taburkan ke tanah agar panen lebih melimpah & berpeluang Panen Emas!"))
         put("weed_herb", ItemDef("weed_herb", "Herba Liar", ItemCategory.CROP, 20, staminaRestore = 10, accentColor = Color(0xFF5DA956), description = "Dipotong dengan sabit, bisa dimakan atau dijual."))
+        put("wild_mushroom", ItemDef("wild_mushroom", "Jamur Hutan", ItemCategory.CROP, 55, staminaRestore = 18, accentColor = Color(0xFFC7844B), description = "Jamur segar hasil meramban di tepi hutan lembah."))
+        put("wild_berry", ItemDef("wild_berry", "Beri Gunung", ItemCategory.CROP, 70, staminaRestore = 22, accentColor = Color(0xFF9C3E7A), description = "Beri manis alami dari semak pegunungan timur."))
+        put("mountain_herb", ItemDef("mountain_herb", "Herba Puncak", ItemCategory.CROP, 90, staminaRestore = 30, accentColor = Color(0xFF42C4A2), description = "Daun aromatik langka pemulih tenaga di dekat kuil puncak."))
 
         // Materials, Mining Ores & Romance Proposal Feather
         put("wood", ItemDef("wood", "Kayu Lembah", ItemCategory.MATERIAL, 18, accentColor = Color(0xFF9C6639), description = "Dipanen memakai Kapak di pohon lembah. Untuk perluas rumah & kandang."))
@@ -273,6 +318,25 @@ object GameCatalog {
         FurnitureDef("indoor_plant", "Tanaman Hias Pot", 180, woodCost = 2, stoneCost = 2, accentColor = Color(0xFF4CA84A), description = "Menyegarkan sudut ruangan dengan hijau alami."),
         FurnitureDef("tea_table", "Meja Teh Lembah", 360, woodCost = 8, stoneCost = 2, accentColor = Color(0xFFC48F56), description = "Tempat minum teh sore bersama pasangan atau tamu."),
         FurnitureDef("harvest_painting", "Lukisan Panen Raya", 520, woodCost = 4, stoneCost = 0, accentColor = Color(0xFFF2C14E), description = "Karya seni indah pemandangan Lembah Panen.")
+    )
+
+    val artisanRecipes: List<ArtisanRecipeDef> = listOf(
+        ArtisanRecipeDef("art_cheese", "milk", 1, "cheese", "Mesin Pembuat Keju", 275, "Fermentasi 1x Susu Segar menjadi Keju Lembah bernilai tinggi."),
+        ArtisanRecipeDef("art_mayo", "egg", 1, "mayonnaise", "Pengocok Mayones", 170, "Olah 1x Telur Segar menjadi Mayones Emas gurih."),
+        ArtisanRecipeDef("art_yarn", "wool", 1, "yarn", "Alat Tenun Wol", 360, "Pintal 1x Bulu Domba Wol menjadi Benang Wol Halus."),
+        ArtisanRecipeDef("art_truffle_oil", "truffle", 1, "truffle_oil", "Pemeras Minyak Truffle", 590, "Peras 1x Jamur Truffle menjadi Minyak Truffle emas mewah."),
+        ArtisanRecipeDef("art_green_tea", "tea_leaf", 1, "green_tea", "Tong Seduh Teh", 230, "Seduh 1x Daun Teh menjadi Teh Hijau Lembah pemulih tenaga.")
+    )
+
+    val trophies: List<TrophyDef> = listOf(
+        TrophyDef("tr_first_harvest", "Petani Pemula", "Panen minimal 5 tanaman dari kebunmu.", 180, "", 0, Color(0xFF66BA55)),
+        TrophyDef("tr_harvest_master", "Juragan Panen Lembah", "Total panen mencapai 40 tanaman kebun.", 650, "valley_crystal", 1, Color(0xFFF5C842)),
+        TrophyDef("tr_artisan_craft", "Perajin & Koki Handal", "Masak & olah minimal 5 hidangan atau produk artisan.", 480, "fertilizer", 4, Color(0xFFE88524)),
+        TrophyDef("tr_animal_care", "Sahabat Hewan & Pipo", "Miliki 5+ ternak atau capai 5+ kasih sayang Pipo.", 420, "wool", 1, Color(0xFFF7A3B5)),
+        TrophyDef("tr_village_friend", "Warga Desa Terkasih", "Kumpulkan total 20+ Hati keakraban bersama warga.", 520, "dish_cheesecake", 1, Color(0xFFE63956)),
+        TrophyDef("tr_blacksmith", "Pandai Besi Sejati", "Upgrade minimal 1 alat bertani ke Lv 2+ di Tambang.", 550, "silver_ore", 2, Color(0xFFC87442)),
+        TrophyDef("tr_festival_champ", "Juara Festival Desa", "Menangkan minimal 1 Festival Musim di Alun-Alun.", 750, "valley_crystal", 1, Color(0xFF56CCF2)),
+        TrophyDef("tr_cozy_homestead", "Rumah Impian Lembah", "Perluas Rumah ke Lv 2+ atau miliki 3+ perabot 3D.", 600, "seed_watermelon", 2, Color(0xFF9C6639))
     )
 
     fun toolTierName(level: Int): String = when (level) {
@@ -424,10 +488,18 @@ data class FarmPlotState(
     val growth: Float = 0f,          // 0f..1f progress
     val health: Float = 1f,          // 0f wilted -> 1f thriving
     val hasWeed: Boolean = false,
+    val fertilized: Boolean = false,
     // Live physics state (not saved)
     val swayAngle: Float = 0f,
     val swayVelocity: Float = 0f,
     val bounceScale: Float = 1f
+)
+
+data class ForageItem(
+    val id: String,
+    val itemId: String,
+    val x: Float,
+    val y: Float
 )
 
 data class LivestockState(
@@ -572,7 +644,12 @@ enum class ActiveOverlay {
     QUESTS_FESTIVAL,
     FRIEND_FARM,
     WORLD_MAP,
-    GUIDE
+    GUIDE,
+    DAILY_SUMMARY,
+    TV_FORECAST,
+    ARTISAN_MAKER,
+    TROPHIES,
+    MENU
 }
 
 enum class ShopMode {
@@ -620,6 +697,42 @@ data class VillageFestivalDef(
     val prizeGold: Int,
     val prizeItemId: String,
     val prizeItemQty: Int
+)
+
+data class ArtisanRecipeDef(
+    val id: String,
+    val inputItemId: String,
+    val inputQty: Int,
+    val outputItemId: String,
+    val machineName: String,
+    val sellPrice: Int,
+    val description: String
+)
+
+data class TrophyDef(
+    val id: String,
+    val title: String,
+    val requirementText: String,
+    val rewardGold: Int,
+    val rewardItemId: String,
+    val rewardItemQty: Int,
+    val accentColor: Color
+)
+
+data class DailySummaryReport(
+    val endedDay: Int,
+    val newDay: Int,
+    val newSeason: Season,
+    val weatherToday: WeatherType,
+    val tomorrowForecast: WeatherType,
+    val faintedAtMidnight: Boolean,
+    val earnedYesterday: Int,
+    val harvestedYesterday: Int,
+    val cropsGrownCount: Int,
+    val productsReadyCount: Int,
+    val seasonChanged: Boolean,
+    val spouseMorningNote: String = "",
+    val festivalNote: String = ""
 )
 
 enum class MineRockKind(val label: String, val dropItemId: String, val color: Color) {
@@ -684,9 +797,10 @@ data class GameWorldUiState(
     val player: PlayerPhysicsState = PlayerPhysicsState(),
     val cameraX: Float = 720f,
     val cameraY: Float = 840f,
-    val cameraYaw: Float = -0.34f,   // 360° horizontal 3D orbit angle (radians)
-    val cameraPitch: Float = 0.62f,  // Vertical 3D elevation tilt (0.34 = dramatic horizon, 0.96 = high diorama)
-    val cameraZoom: Float = 1.0f,    // 0.68 (wide valley panorama) .. 1.45 (close-up 3D)
+    val cameraYaw: Float = -0.34f,   // 360° horizontal 3D look/orbit angle (radians)
+    val cameraPitch: Float = 0.16f,  // Vertical 3D tilt (FPS: -0.62 sky .. +0.88 ground)
+    val cameraZoom: Float = 1.0f,    // 0.68 (wide valley panorama) .. 1.45 (close-up 3D in TPS)
+    val isFirstPerson: Boolean = true,
     val plots: List<FarmPlotState> = emptyList(),
     val animals: List<LivestockState> = emptyList(),
     val npcs: List<NpcState> = emptyList(),
@@ -710,8 +824,34 @@ data class GameWorldUiState(
     val lastFestivalDayAttended: Int = 0,
     val spouseNpcId: String = "",
     val mineFloor: MineFloorState = MineFloorState(),
+    val inHouseRoom: Boolean = false,
+    val savedOutsideX: Float = 440f,
+    val savedOutsideY: Float = 772f,
+    val lastShrineDay: Int = 0,
+    val forageItems: List<ForageItem> = emptyList(),
+    val hitShakeTimer: Float = 0f,
+    val hitShakeX: Float = 0f,
+    val hitShakeY: Float = 0f,
     val audioMuted: Boolean = false,
     val visitingFriend: VillageBoardDoc? = null,
+    // --- Major Update Additions: Weather Forecast, Pet Dog, Artisan & Trophies ---
+    val tomorrowWeather: WeatherType = WeatherType.CERAH,
+    val dogName: String = "Pipo",
+    val dogX: Float = 612f,
+    val dogY: Float = 820f,
+    val dogVx: Float = 0f,
+    val dogVy: Float = 0f,
+    val dogFacingLeft: Boolean = false,
+    val dogWalkPhase: Float = 0f,
+    val dogHopZ: Float = 0f,
+    val dogHopVz: Float = 0f,
+    val dogAffection: Int = 2,
+    val dogPettedToday: Boolean = false,
+    val todayEarned: Int = 0,
+    val todayHarvested: Int = 0,
+    val itemsCrafted: Int = 0,
+    val claimedTrophyIds: List<String> = emptyList(),
+    val dailySummary: DailySummaryReport? = null,
     val contextActionLabel: String = "Cangkul",
     val nearbyHint: String = "",
     val activeOverlay: ActiveOverlay = ActiveOverlay.NONE,

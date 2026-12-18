@@ -327,7 +327,7 @@ fun ShopOverlay(
                             text = if (mode == ShopMode.SEED_SHOP)
                                 "\"Benih segar, pakan ternak, & sprinkler irigasi siap dipakai berkebun!\""
                             else
-                                "\"Ayam, sapi perah, dan babi pencari truffle sehat siap menghuni kandangmu!\"",
+                                "\"Ayam, sapi perah, babi truffle, & domba wol sehat siap menghuni kandangmu!\"",
                             style = MaterialTheme.typography.bodySmall,
                             color = MutedInk
                         )
@@ -832,7 +832,6 @@ fun VillageBoardOverlay(
     boardState: BoardUiState,
     incomingVisits: List<FarmVisitDoc>,
     onSaveNow: () -> Unit,
-    onOpenWardrobe: () -> Unit,
     onClaimVisit: (FarmVisitDoc) -> Unit,
     onVisitFriend: (VillageBoardDoc) -> Unit,
     onUpgradeToOnline: () -> Unit,
@@ -862,14 +861,6 @@ fun VillageBoardOverlay(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(if (isOfflineMode) "Simpan Lokal" else "Simpan ke Cloud")
-            }
-            OutlinedButton(
-                onClick = onOpenWardrobe,
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) {
-                Icon(Icons.Rounded.Checkroom, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Ganti Kostum")
             }
             if (isOfflineMode) {
                 Button(
@@ -1026,6 +1017,194 @@ fun VillageBoardOverlay(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun MenuOverlay(
+    state: GameWorldUiState,
+    isOfflineMode: Boolean,
+    incomingVisitsCount: Int,
+    onToggleCamera: () -> Unit,
+    onToggleAudio: () -> Unit,
+    onSaveNow: () -> Unit,
+    onSleepNextDay: () -> Unit,
+    onOpenOverlay: (ActiveOverlay) -> Unit,
+    onSignOutOrExit: () -> Unit,
+    onClose: () -> Unit
+) {
+    val hasUnclaimedTrophy = remember(state.claimedTrophyIds, state.cropsHarvested, state.dishesCooked, state.itemsCrafted, state.animals.size, state.dogAffection, state.npcHearts, state.toolLevels, state.festivalWins, state.houseLevel, state.ownedFurniture.size) {
+        GameCatalog.trophies.any { it.id !in state.claimedTrophyIds && isTrophyUnlocked(it.id, state) }
+    }
+    RusticOverlayShell(
+        title = "Menu Permainan",
+        subtitle = "Petani ${state.appearance.farmerName} • Hari ${state.day} (${state.season.label}) • ${state.gold} G",
+        onClose = onClose
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    MenuActionTile(
+                        icon = if (state.isFirstPerson) Icons.Rounded.Visibility else Icons.Rounded.ViewInAr,
+                        title = if (state.isFirstPerson) "Kamera: Orang Pertama (FPS)" else "Kamera: Orang Ketiga (3D)",
+                        subtitle = "Ketuk untuk mengganti sudut pandang",
+                        accent = MeadowGreen,
+                        tag = "menu_toggle_camera_button",
+                        onClick = onToggleCamera
+                    )
+                }
+                item {
+                    MenuActionTile(
+                        icon = if (state.audioMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                        title = if (state.audioMuted) "Musik & Suara: Mati" else "Musik & Suara: Aktif",
+                        subtitle = "Atur suara latar lembah",
+                        accent = WarmTimber,
+                        tag = "hud_audio_toggle_button",
+                        onClick = onToggleAudio
+                    )
+                }
+                item {
+                    MenuActionTile(
+                        icon = if (isOfflineMode) Icons.Rounded.Save else Icons.Rounded.CloudUpload,
+                        title = if (isOfflineMode) "Simpan Lokal" else "Simpan ke Cloud",
+                        subtitle = when (state.cloudSyncStatus) {
+                            CloudSyncStatus.SAVING -> "Sedang menyimpan…"
+                            CloudSyncStatus.ERROR -> "Gagal sinkron, ketuk untuk coba lagi"
+                            else -> "Simpan progres kebunmu sekarang"
+                        },
+                        accent = MeadowGreen,
+                        tag = "hud_cloud_save_button",
+                        onClick = {
+                            onSaveNow()
+                            onClose()
+                        }
+                    )
+                }
+                item {
+                    MenuActionTile(
+                        icon = Icons.Rounded.Bedtime,
+                        title = "Istirahat & Hari Berikutnya",
+                        subtitle = "Akhiri hari ini & segarkan kebun esok pagi",
+                        accent = WarmTimber,
+                        tag = "hud_sleep_button",
+                        onClick = onSleepNextDay
+                    )
+                }
+                item {
+                    MenuActionTile(
+                        icon = Icons.AutoMirrored.Rounded.Logout,
+                        title = if (isOfflineMode) "Kembali ke Layar Awal" else "Keluar Akun",
+                        subtitle = "Simpan otomatis lalu kembali ke layar pembuka",
+                        accent = BerryRed,
+                        tag = "menu_sign_out_button",
+                        onClick = onSignOutOrExit
+                    )
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    MenuActionTile(
+                        icon = Icons.Rounded.Groups,
+                        title = if (incomingVisitsCount > 0) "Papan Desa & Co-op ($incomingVisitsCount)" else "Papan Desa & Co-op",
+                        subtitle = "Kunjungi kebun teman & kelola mode online",
+                        accent = if (incomingVisitsCount > 0) BerryRed else WarmTimber,
+                        tag = "hud_village_board_button",
+                        onClick = { onOpenOverlay(ActiveOverlay.VILLAGE_BOARD) }
+                    )
+                }
+                item {
+                    MenuActionTile(
+                        icon = Icons.Rounded.WorkspacePremium,
+                        title = if (hasUnclaimedTrophy) "Galeri Piala (Baru!)" else "Galeri Piala",
+                        subtitle = "Klaim hadiah pencapaian bertani",
+                        accent = if (hasUnclaimedTrophy) SunGold else WarmTimber,
+                        tag = "hud_trophies_button",
+                        onClick = { onOpenOverlay(ActiveOverlay.TROPHIES) }
+                    )
+                }
+                item {
+                    MenuActionTile(
+                        icon = Icons.Rounded.Checkroom,
+                        title = "Kostum & Penampilan",
+                        subtitle = "Ubah topi, baju, dan warna rambut",
+                        accent = WarmTimber,
+                        tag = "hud_wardrobe_button",
+                        onClick = { onOpenOverlay(ActiveOverlay.WARDROBE) }
+                    )
+                }
+                item {
+                    MenuActionTile(
+                        icon = Icons.Rounded.SoupKitchen,
+                        title = "Dapur & Resep",
+                        subtitle = "Masak hidangan penambah tenaga",
+                        accent = WarmTimber,
+                        tag = "hud_kitchen_button",
+                        onClick = { onOpenOverlay(ActiveOverlay.KITCHEN) }
+                    )
+                }
+                item {
+                    MenuActionTile(
+                        icon = Icons.Rounded.MenuBook,
+                        title = "Buku Panduan Lembah",
+                        subtitle = "Tips bertani, tambang, dan musim",
+                        accent = WarmTimber,
+                        tag = "hud_guide_button",
+                        onClick = { onOpenOverlay(ActiveOverlay.GUIDE) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuActionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = WarmParchment,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .border(1.5.dp, DividerWood, RoundedCornerShape(14.dp))
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = InkBrown)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MutedInk, maxLines = 1)
             }
         }
     }

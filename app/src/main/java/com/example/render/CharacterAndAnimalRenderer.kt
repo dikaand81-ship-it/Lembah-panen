@@ -519,6 +519,25 @@ object CharacterAndAnimalRenderer {
                 drawCircle(Color(0xFF9C4D5E), 1.6f, Offset(hx + dir * 3f + 2.5f, hy + 2f))
                 drawCircle(Color(0xFF281B14), 2.1f, Offset(hx + dir * 2f, hy - 5f))
             }
+
+            AnimalType.SHEEP -> {
+                val grazeDip = if (animal.behavior == AnimalBehavior.GRAZING) 6f + sin(time * 5f) * 2f else 0f
+                drawOval(Color(0x36000000), Offset(x - 21f, animal.y + 6f), Size(42f, 13f))
+                val step = sin(animal.walkPhase) * 3f
+                drawRoundRect(Color(0xFF3E352F), Offset(x - 12f, y + step), Size(6f, 12f), CornerRadius(3f, 3f))
+                drawRoundRect(Color(0xFF3E352F), Offset(x + 6f, y - step), Size(6f, 12f), CornerRadius(3f, 3f))
+                val woolCol = if (animal.wetness > 0.35f) Color(0xFFE7E2D4) else Color(0xFFFFFDF7)
+                drawOval(woolCol, Offset(x - 21f, y - 22f - bob), Size(42f, 27f))
+                drawCircle(woolCol, 10f, Offset(x - 11f, y - 16f - bob))
+                drawCircle(woolCol, 11f, Offset(x, y - 20f - bob))
+                drawCircle(woolCol, 10f, Offset(x + 11f, y - 15f - bob))
+                val hx = x + dir * 16f
+                val hy = y - 15f - bob + grazeDip
+                drawCircle(Color(0xFF3E352F), 10f, Offset(hx, hy))
+                drawCircle(woolCol, 6f, Offset(hx, hy - 7f))
+                drawCircle(Color(0xFFFFFDF7), 2.1f, Offset(hx + dir * 3f, hy - 2f))
+                drawCircle(Color(0xFF1F1612), 1.1f, Offset(hx + dir * 3.2f, hy - 2f))
+            }
         }
 
         // Rain wetness droplets for soaked chickens/cows
@@ -536,6 +555,7 @@ object CharacterAndAnimalRenderer {
                 AnimalType.CHICKEN -> drawOval(Color(0xFFFFEAB0), Offset(x - 4.5f, bubbleY - 6f), Size(9f, 12f))
                 AnimalType.COW -> drawRoundRect(Color(0xFFD6EEFF), Offset(x - 4f, bubbleY - 6f), Size(8f, 12f), CornerRadius(3f, 3f))
                 AnimalType.PIG -> drawCircle(Color(0xFF7D5A44), 5.5f, Offset(x, bubbleY))
+                AnimalType.SHEEP -> drawCircle(Color(0xFFEDE4D3), 5.8f, Offset(x, bubbleY))
             }
         }
     }
@@ -649,6 +669,24 @@ object CharacterAndAnimalRenderer {
             }
         }
 
+        // Drifting Sakura blossom petals (Season.SEMI) & Autumn maple leaves (Season.GUGUR)
+        if ((state.season == Season.SEMI || state.season == Season.GUGUR) && state.weather != WeatherType.BADAI) {
+            val isSpring = state.season == Season.SEMI
+            val count = 24
+            for (i in 0 until count) {
+                val px = ((i * 211.7f + sin(t * 1.2f + i * 0.8f) * 36f + t * (28f + state.windStrength * 44f)) % (w + 80f) + w + 80f) % (w + 80f) - 40f
+                val py = ((i * 149.3f + t * (36f + (i % 3) * 12f)) % (h + 80f)) - 40f
+                val col = if (isSpring) {
+                    if (i % 2 == 0) Color(0xBBFFB8D2) else Color(0xAAFFE3EE)
+                } else {
+                    if (i % 2 == 0) Color(0xCCE67E22) else Color(0xCCF5B041)
+                }
+                val pw = if (isSpring) 6.5f else 8.5f
+                val ph = if (isSpring) 4.2f else 5.4f
+                drawOval(col, Offset(px, py), Size(pw, ph))
+            }
+        }
+
         // Translucent swirling wind ribbons in BERANGIN / BADAI
         if (state.weather == WeatherType.BERANGIN || state.weather == WeatherType.BADAI) {
             for (i in 0..5) {
@@ -687,15 +725,15 @@ object CharacterAndAnimalRenderer {
         // Time-of-day atmospheric color grading (Dawn -> Bright Day -> Warm Golden Sunset -> Cozy Starry Night)
         val m = state.minuteOfDay
         val tintColor = when {
-            m < 450 -> Color(0x28FFB770) // Soft golden dawn
+            m < 450 -> Color(0x24FFB770) // Soft golden dawn
             m < 960 -> Color.Transparent  // Crisp daylight
             m < 1140 -> {
                 val frac = (m - 960) / 180f
-                Color(0xFFFF8C42).copy(alpha = frac * 0.24f) // Warm golden sunset
+                Color(0xFFFF8C42).copy(alpha = frac * 0.22f) // Warm golden sunset
             }
             else -> {
                 val frac = ((m - 1140) / 180f).coerceIn(0f, 1f)
-                lerp(Color(0x3DFF8C42), Color(0x6B18294A), frac) // Cozy evening dusk
+                lerp(Color(0x36FF8C42), Color(0x6418294A), frac) // Cozy evening dusk
             }
         }
         if (tintColor != Color.Transparent) {
@@ -704,11 +742,15 @@ object CharacterAndAnimalRenderer {
 
         // Soft glowing fireflies drifting across screen at dusk/night!
         if (m >= 1040 && state.weather != WeatherType.BADAI) {
-            for (f in 0..14) {
+            for (f in 0..16) {
                 val fx = ((f * 173f + sin(t * 0.9f + f * 1.4f) * 48f) % w + w) % w
                 val fy = ((f * 119f + cos(t * 1.1f + f * 1.8f) * 38f) % h + h) % h
                 val glow = 0.35f + 0.65f * abs(sin(t * 2.8f + f))
-                drawCircle(Color(0x55FFF08A).copy(alpha = glow * 0.45f), 11f, Offset(fx, fy))
+                drawCircle(
+                    brush = Brush.radialGradient(listOf(Color(0x66FFF08A).copy(alpha = glow * 0.55f), Color.Transparent), Offset(fx, fy), 16f),
+                    radius = 16f,
+                    center = Offset(fx, fy)
+                )
                 drawCircle(Color(0xFFFFFAAD).copy(alpha = glow), 3.2f, Offset(fx, fy))
             }
         }
@@ -720,5 +762,17 @@ object CharacterAndAnimalRenderer {
         if (state.lightningFlash > 0.01f) {
             drawRect(Color.White.copy(alpha = state.lightningFlash * 0.48f), Offset.Zero, Size(w, h))
         }
+
+        // Soft cinematic edge vignette framing the 3D scene while keeping playfield crisp
+        val vigColor = if (m >= 1120 || state.weather == WeatherType.BADAI) Color(0x360C1628) else Color(0x2026190E)
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.Transparent, Color.Transparent, vigColor),
+                center = Offset(w * 0.5f, h * 0.5f),
+                radius = maxOf(w, h) * 0.72f
+            ),
+            topLeft = Offset.Zero,
+            size = Size(w, h)
+        )
     }
 }

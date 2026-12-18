@@ -24,7 +24,9 @@ enum class FarmSfx {
     HEART,
     ANIMAL,
     FESTIVAL,
-    UI_TAP
+    UI_TAP,
+    DOG_BARK,
+    CRAFT
 }
 
 /**
@@ -149,6 +151,14 @@ class FarmAudioEngine {
             }
             FarmSfx.UI_TAP -> {
                 sfxVoices.add(ActiveVoice(now, (sampleRate * 0.055f).toInt(), 660f, 740f, 0.14f))
+            }
+            FarmSfx.DOG_BARK -> {
+                sfxVoices.add(ActiveVoice(now, (sampleRate * 0.09f).toInt(), 360f, 640f, 0.28f, noiseMix = 0.15f, harmonics = 0.45f))
+                sfxVoices.add(ActiveVoice(now + 2400, (sampleRate * 0.11f).toInt(), 420f, 720f, 0.28f, noiseMix = 0.12f, harmonics = 0.45f))
+            }
+            FarmSfx.CRAFT -> {
+                sfxVoices.add(ActiveVoice(now, (sampleRate * 0.11f).toInt(), 520f, 690f, 0.24f, noiseMix = 0.25f, harmonics = 0.35f))
+                sfxVoices.add(ActiveVoice(now + 2100, (sampleRate * 0.16f).toInt(), 783.99f, 1046.5f, 0.26f, harmonics = 0.40f))
             }
         }
         // Keep active SFX list bounded

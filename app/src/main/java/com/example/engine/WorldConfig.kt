@@ -33,7 +33,9 @@ object WorldConfig {
     // --- CENTER-WEST: Grand Livestock Pasture & Northern Mine ---
     val redBarnRect = Rect(1420f, 555f, 1690f, 745f)
     val barnDoorPos = Pair(1555f, 758f)
+    val artisanStationPos = Pair(1735f, 795f)        // 3D Artisan Cheese/Mayo/Loom/Tea Station!
     val chickenCoopRect = Rect(1775f, 590f, 1975f, 740f)
+    val chickenCoopDoorPos = Pair(1875f, 745f)
     val pigPenRect = Rect(1450f, 1340f, 1790f, 1595f) // Walkable mud wallow pen
     val pastureBounds = Rect(1360f, 765f, 2240f, 1650f)
     val mineEntrancePos = Pair(2080f, 472f)            // 3D Northern Hilltop Mine Shaft!
@@ -221,17 +223,23 @@ object WorldConfig {
     )
 
     /**
-     * Sweeping scenic river winding north-to-south through the middle of the huge valley.
+     * Sweeping natural S-curve river meandering north-to-south through the valley.
+     * Passes smoothly under both bridges while curving organically between bends.
      */
     fun riverCenterX(y: Float): Float {
-        return 2660f + sin(y * 0.0024f + 0.35f) * 145f + cos(y * 0.0011f) * 58f
+        // Multi-harmonic natural meander anchored cleanly near ~2660f at both bridges (1208 & 2355)
+        val primary = sin((y - 1208f) * 0.00273f) * 165f
+        val secondary = sin((y - 480f) * 0.0054f) * 52f
+        val drift = cos(y * 0.00115f) * 38f
+        return 2645f + primary + secondary + drift
     }
 
     fun riverHalfWidth(y: Float, weather: WeatherType, floodLevel: Float = 0f): Float {
-        val base = 90f + sin(y * 0.0035f) * 16f
-        // Contained strictly inside the carved river canyon walls even during storms!
+        val base = 86f + sin(y * 0.0042f + 0.6f) * 18f + cos(y * 0.0091f) * 7f
+        // Taper gracefully near the northern mountain spring origin
+        val springTaper = ((y - (VALLEY_TOP_Y - 70f)) / 140f).coerceIn(0.42f, 1f)
         val overflow = floodLevel.coerceIn(0f, 1f) * 28f
-        return base + weather.riverSwell * 0.28f + overflow
+        return (base + weather.riverSwell * 0.28f + overflow) * springTaper
     }
 
     fun isOnBridge(x: Float, y: Float): Boolean {
@@ -391,6 +399,15 @@ object WorldConfig {
             y = 1460f,
             affection = 2,
             hasProduct = false
+        ),
+        LivestockState(
+            animalId = "sheep_1",
+            type = AnimalType.SHEEP,
+            name = "Milo",
+            x = 1710f,
+            y = 1045f,
+            affection = 2,
+            hasProduct = true
         )
     )
 
@@ -400,9 +417,30 @@ object WorldConfig {
         "seed_tomato" to 3,
         "seed_strawberry" to 2,
         "feed" to 8,
+        "fertilizer" to 4,
         "egg" to 1,
         "milk" to 1
     )
+
+    fun createDailyForageItems(day: Int): List<ForageItem> {
+        val spots = listOf(
+            Triple(680f, 2060f, "wild_mushroom"),
+            Triple(1010f, 2760f, "wild_berry"),
+            Triple(1690f, 2780f, "wild_mushroom"),
+            Triple(4160f, 2460f, "mountain_herb"),
+            Triple(4790f, 1640f, "wild_berry"),
+            Triple(5390f, 1560f, "wild_mushroom"),
+            Triple(5720f, 1210f, "mountain_herb"),
+            Triple(6120f, 820f, "mountain_herb"),
+            Triple(1480f, 290f, "wild_berry"),
+            Triple(3010f, 340f, "wild_mushroom")
+        )
+        return spots.mapIndexedNotNull { idx, (x, y, item) ->
+            if ((idx + day) % 2 == 0 || idx >= 6) {
+                ForageItem(id = "forage_${day}_$idx", itemId = item, x = x, y = y)
+            } else null
+        }
+    }
 
     fun createInitialNpcs(): List<NpcState> = listOf(
         NpcState(
@@ -488,32 +526,52 @@ object WorldConfig {
      * Daily schedule target position & activity label for each villager NPC.
      * Shopkeepers (Pak Bima & Pak Darma) stay reliably near their village stalls so players can always shop with them!
      */
-    fun npcScheduleTarget(npcId: String, minuteOfDay: Int, weather: WeatherType): Triple<Float, Float, String> {
+    fun npcScheduleTarget(
+        npcId: String,
+        minuteOfDay: Int,
+        weather: WeatherType,
+        isFestival: Boolean = false
+    ): Triple<Float, Float, String> {
         val isRaining = weather == WeatherType.HUJAN || weather == WeatherType.BADAI
+        val isNight = minuteOfDay >= 1170
+        if (isFestival && !isNight && !isRaining) {
+            return when (npcId) {
+                "bima" -> Triple(3430f, 1175f, "Merayakan Festival di Alun-Alun!")
+                "sari" -> Triple(3610f, 1190f, "Menjamu warga di Festival!")
+                "darma" -> Triple(3620f, 1340f, "Menikmati keramaian Festival!")
+                "rina" -> Triple(3415f, 1335f, "Melukis kemeriahan Festival!")
+                else -> Triple(3520f, 1375f, "Bersorak di Alun-Alun Festival!")
+            }
+        }
         return when (npcId) {
             "bima" -> when {
+                isNight -> Triple(3355f, 965f, "Beristirahat di dalam Toko Benih")
                 minuteOfDay < 600 -> Triple(3360f, 995f, "Menata benih segar di Toko")
                 minuteOfDay < 1080 -> Triple(3365f, 1020f, "Melayani di Toko Benih")
                 isRaining -> Triple(3350f, 985f, "Berteduh di teras Toko Benih")
                 else -> Triple(3415f, 1085f, "Bersiap menutup Toko Benih")
             }
             "sari" -> when {
+                isNight -> Triple(3755f, 970f, "Beristirahat malam di Warung")
                 minuteOfDay < 540 && !isRaining -> Triple(3560f, 705f, "Memetik rempah segar pagi")
                 minuteOfDay < 990 -> Triple(3755f, 1005f, "Memasak di Warung Desa")
                 else -> Triple(3615f, 1210f, "Berbincang di air mancur")
             }
             "darma" -> when {
+                isNight -> Triple(3735f, 1730f, "Beristirahat malam di Pondok Ternak")
                 isRaining -> Triple(3735f, 1745f, "Menjaga lapak ternak saat hujan")
                 minuteOfDay < 1080 -> Triple(3735f, 1765f, "Melayani di Lapak Ternak")
                 else -> Triple(3640f, 1520f, "Memeriksa stok pakan ternak")
             }
             "rina" -> when {
+                isNight -> Triple(3690f, 1010f, "Beristirahat malam di penginapan")
                 isRaining -> Triple(3560f, 1015f, "Melukis hujan dari teras")
                 minuteOfDay < 660 -> Triple(4370f, 1265f, "Melukis pemandangan Taman Timur")
                 minuteOfDay < 990 -> Triple(3395f, 1365f, "Membuat sketsa air mancur")
                 else -> Triple(2975f, 1185f, "Menikmati senja di jembatan")
             }
             else -> when { // tono
+                isNight -> Triple(3280f, 970f, "Beristirahat malam di pondok")
                 isRaining -> Triple(3185f, 1130f, "Memperbaiki joran pancing")
                 minuteOfDay < 780 -> Triple(2915f, 1390f, "Memancing ikan di sungai")
                 minuteOfDay < 1050 -> Triple(2955f, 2240f, "Memancing dekat jembatan selatan")
@@ -543,19 +601,19 @@ object WorldConfig {
         }
         val personal = when (npc.id) {
             "bima" -> if (hearts >= 3) {
-                "Selamat datang di Toko Benihku! Pilih benih unggul atau jual panenmu langsung di sini."
+                "Selamat datang di Toko Benihku! Kini tersedia juga benih Semangka, Bluberi, dan Daun Teh!"
             } else {
-                "Toko Benih cuma ada di lapakku ini! Aku jual 8 jenis benih sayuran dan pakan ternak."
+                "Toko Benih cuma ada di lapakku ini! Aku jual benih sayuran, buah, daun teh, dan pupuk."
             }
             "sari" -> if (hearts >= 3) {
-                "Aroma masakanmu harum sampai alun-alun! Cobalah memasak Sup Labu atau Nasi Truffle."
+                "Aroma masakanmu harum sampai alun-alun! Cobalah Kue Keju Desa dan Teh Susu Hangat!"
             } else {
                 "Kalau tenaga berkurang setelah menjelajah lembah luas, masaklah hasil panenmu di tungku rumah!"
             }
             "darma" -> if (hearts >= 3) {
-                "Ternakmu tampak bahagia! Mau tambah ayam, sapi, atau babi baru? Langsung pilih di lapakku!"
+                "Ternakmu tampak bahagia! Olah susu, telur, dan bulu domba di Mesin Olahan samping kandang ya!"
             } else {
-                "Di Lapak Ternakku kamu bisa membeli ayam, sapi, babi, dan pakan segar. Jangan lupa elus mereka tiap hari!"
+                "Di Lapak Ternakku kamu bisa membeli ayam, sapi, babi, dan domba berbulu wol lebat!"
             }
             "rina" -> if (hearts >= 3) {
                 "Taman Bukit Timur dan Hutan Sakura Selatan jadi spot favoritku untuk melukis, $farmerName!"
@@ -579,10 +637,10 @@ object WorldConfig {
 
     fun cropWindSensitivity(cropId: String): Float = when (cropId) {
         "corn" -> 1.55f
-        "tomato" -> 1.25f
-        "strawberry", "carrot" -> 1.05f
+        "tomato", "tea_leaf" -> 1.25f
+        "strawberry", "carrot", "blueberry" -> 1.05f
         "turnip", "potato" -> 0.85f
-        "cabbage", "pumpkin" -> 0.55f
+        "cabbage", "pumpkin", "watermelon" -> 0.55f
         else -> 0.9f
     }
 

@@ -1,5 +1,11 @@
 package com.example.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,8 +36,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.*
 import com.example.render.CharacterAndAnimalRenderer.drawHarvestMoonCharacter
-import com.example.render.CharacterAndAnimalRenderer.drawLivestock
+import com.example.render3d.Camera3D
+import com.example.render3d.Character3DMeshBuilder
+import com.example.render3d.Scene3DCollector
+import com.example.render3d.Vec3
 import com.example.ui.theme.*
+import kotlin.math.sin
 
 @Composable
 fun HouseInteriorOverlay(
@@ -46,6 +56,16 @@ fun HouseInteriorOverlay(
     val spouse = state.npcs.firstOrNull { it.id == state.spouseNpcId }
     val wood = state.inventory["wood"] ?: 0
     val stone = state.inventory["stone"] ?: 0
+    val animTransition = rememberInfiniteTransition(label = "house_room")
+    val roomPhase by animTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.2831855f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "room_phase"
+    )
 
     RusticOverlayShell(
         title = "Dalam Rumah Petani (Lv ${state.houseLevel})",
@@ -57,7 +77,7 @@ fun HouseInteriorOverlay(
             modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Left: Live cozy farmhouse interior scene + quick home actions
+            // Left: Live animated cozy farmhouse interior scene + quick home actions
             Column(
                 modifier = Modifier
                     .weight(0.95f)
@@ -74,101 +94,148 @@ fun HouseInteriorOverlay(
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val w = size.width
                         val h = size.height
-                        // Warm timber wall
+                        val isEvening = state.minuteOfDay >= 1045
+                        val isRaining = state.weather == WeatherType.HUJAN || state.weather == WeatherType.BADAI
+
+                        // Warm timber wall + wainscot trim + upper beam
                         drawRect(
-                            brush = Brush.verticalGradient(listOf(Color(0xFFF3DEC0), Color(0xFFE6C89F))),
+                            brush = Brush.verticalGradient(listOf(Color(0xFFF6E4C8), Color(0xFFE5C496))),
                             size = Size(w, h * 0.48f)
                         )
-                        // Wooden plank floor
                         drawRect(
-                            brush = Brush.verticalGradient(listOf(Color(0xFFB87F4B), Color(0xFF9C6638))),
+                            color = Color(0xFFC29058),
+                            topLeft = Offset(0f, h * 0.39f),
+                            size = Size(w, h * 0.09f)
+                        )
+                        drawRect(Color(0xFF7D4E2B), Offset.Zero, Size(w, h * 0.035f))
+
+                        // Wooden plank floor with baseboard shadow
+                        drawRect(
+                            brush = Brush.verticalGradient(listOf(Color(0xFFC08650), Color(0xFF966033))),
                             topLeft = Offset(0f, h * 0.48f),
                             size = Size(w, h * 0.52f)
                         )
-                        // Floor plank seams
+                        drawLine(Color(0x884A2C14), Offset(0f, h * 0.48f), Offset(w, h * 0.48f), 4f)
                         for (i in 1..4) {
                             val py = h * (0.48f + i * 0.11f)
                             drawLine(Color(0x555E3A1B), Offset(0f, py), Offset(w, py), 2f)
                         }
-                        // Window showing sky/weather
-                        val skyCol = when (state.weather) {
-                            WeatherType.BADAI -> Color(0xFF475B70)
-                            WeatherType.HUJAN -> Color(0xFF6A8EA8)
-                            WeatherType.BERAWAN -> Color(0xFF9BBCD1)
+
+                        // Window showing live sky, weather & streaming sunlight beam!
+                        val skyCol = when {
+                            isEvening -> Color(0xFF283A63)
+                            state.weather == WeatherType.BADAI -> Color(0xFF475B70)
+                            state.weather == WeatherType.HUJAN -> Color(0xFF6A8EA8)
+                            state.weather == WeatherType.BERAWAN -> Color(0xFF9BBCD1)
                             else -> Color(0xFF7FD0F5)
                         }
                         drawRoundRect(
                             color = Color(0xFF6B4226),
-                            topLeft = Offset(w * 0.36f, h * 0.08f),
-                            size = Size(w * 0.28f, h * 0.28f),
-                            cornerRadius = CornerRadius(8f, 8f)
+                            topLeft = Offset(w * 0.35f, h * 0.07f),
+                            size = Size(w * 0.30f, h * 0.29f),
+                            cornerRadius = CornerRadius(10f, 10f)
                         )
                         drawRect(
                             color = skyCol,
-                            topLeft = Offset(w * 0.38f, h * 0.10f),
-                            size = Size(w * 0.24f, h * 0.24f)
+                            topLeft = Offset(w * 0.37f, h * 0.09f),
+                            size = Size(w * 0.26f, h * 0.24f)
                         )
-                        drawLine(Color(0xFF6B4226), Offset(w * 0.50f, h * 0.10f), Offset(w * 0.50f, h * 0.34f), 4f)
-                        drawLine(Color(0xFF6B4226), Offset(w * 0.38f, h * 0.22f), Offset(w * 0.62f, h * 0.22f), 4f)
+                        if (isRaining) {
+                            for (r in 0..3) {
+                                val dropProg = ((roomPhase / 6.283f + r * 0.25f) % 1f)
+                                val rx = w * (0.40f + r * 0.06f)
+                                val ry = h * (0.10f + dropProg * 0.20f)
+                                drawLine(Color(0xAAD9F2FF), Offset(rx, ry), Offset(rx - 4f, ry + 8f), 2f, StrokeCap.Round)
+                            }
+                        } else if (!isEvening) {
+                            // Streaming diagonal warm window sunbeam onto the floor
+                            val sunShaft = Path().apply {
+                                moveTo(w * 0.37f, h * 0.33f)
+                                lineTo(w * 0.63f, h * 0.33f)
+                                lineTo(w * 0.72f, h * 0.68f)
+                                lineTo(w * 0.30f, h * 0.68f)
+                                close()
+                            }
+                            drawPath(sunShaft, Color(0x28FFF6B8))
+                        }
+                        drawLine(Color(0xFF6B4226), Offset(w * 0.50f, h * 0.09f), Offset(w * 0.50f, h * 0.33f), 4f)
+                        drawLine(Color(0xFF6B4226), Offset(w * 0.37f, h * 0.21f), Offset(w * 0.63f, h * 0.21f), 4f)
+                        // Curtains flanking the window
+                        drawRoundRect(Color(0xFFE07A5F), Offset(w * 0.34f, h * 0.07f), Size(w * 0.055f, h * 0.27f), CornerRadius(6f, 6f))
+                        drawRoundRect(Color(0xFFE07A5F), Offset(w * 0.605f, h * 0.07f), Size(w * 0.055f, h * 0.27f), CornerRadius(6f, 6f))
+
+                        // Wall Pendulum Clock (always keeps time!)
+                        drawRoundRect(Color(0xFF6B4021), Offset(w * 0.26f, h * 0.09f), Size(w * 0.065f, h * 0.16f), CornerRadius(8f, 8f))
+                        drawCircle(Color(0xFFFFF8E8), radius = w * 0.022f, center = Offset(w * 0.292f, h * 0.135f))
+                        val pendX = w * 0.292f + sin(roomPhase * 2f) * (w * 0.012f)
+                        drawLine(Color(0xFFF2C94C), Offset(w * 0.292f, h * 0.16f), Offset(pendX, h * 0.22f), 2.5f)
+                        drawCircle(Color(0xFFF2C94C), 4.5f, Offset(pendX, h * 0.225f))
 
                         // Owned wall painting
                         if ("harvest_painting" in state.ownedFurniture) {
-                            drawRoundRect(Color(0xFF7C4D25), Offset(w * 0.72f, h * 0.10f), Size(w * 0.20f, h * 0.22f), CornerRadius(6f, 6f))
-                            drawRect(Color(0xFFF4CE6A), Offset(w * 0.74f, h * 0.12f), Size(w * 0.16f, h * 0.10f))
-                            drawRect(Color(0xFF5FA64E), Offset(w * 0.74f, h * 0.22f), Size(w * 0.16f, h * 0.08f))
+                            drawRoundRect(Color(0xFF7C4D25), Offset(w * 0.71f, h * 0.09f), Size(w * 0.22f, h * 0.21f), CornerRadius(6f, 6f))
+                            drawRect(Color(0xFFF4CE6A), Offset(w * 0.73f, h * 0.11f), Size(w * 0.18f, h * 0.09f))
+                            drawRect(Color(0xFF5FA64E), Offset(w * 0.73f, h * 0.20f), Size(w * 0.18f, h * 0.08f))
                         }
 
                         // Owned oak bookshelf
                         if ("bookshelf_oak" in state.ownedFurniture) {
-                            drawRoundRect(Color(0xFF7A4E29), Offset(w * 0.06f, h * 0.14f), Size(w * 0.18f, h * 0.36f), CornerRadius(6f, 6f))
-                            drawRect(Color(0xFFC94B4B), Offset(w * 0.08f, h * 0.19f), Size(w * 0.05f, h * 0.08f))
-                            drawRect(Color(0xFF3E6FA8), Offset(w * 0.14f, h * 0.19f), Size(w * 0.07f, h * 0.08f))
-                            drawRect(Color(0xFF4D8E52), Offset(w * 0.08f, h * 0.32f), Size(w * 0.13f, h * 0.08f))
+                            drawRoundRect(Color(0xFF7A4E29), Offset(w * 0.05f, h * 0.13f), Size(w * 0.18f, h * 0.36f), CornerRadius(6f, 6f))
+                            drawRect(Color(0xFFC94B4B), Offset(w * 0.07f, h * 0.18f), Size(w * 0.05f, h * 0.08f))
+                            drawRect(Color(0xFF3E6FA8), Offset(w * 0.13f, h * 0.18f), Size(w * 0.07f, h * 0.08f))
+                            drawRect(Color(0xFF4D8E52), Offset(w * 0.07f, h * 0.31f), Size(w * 0.13f, h * 0.08f))
                         }
 
-                        // Owned stone fireplace
+                        // Owned stone fireplace with animated dancing flames!
                         if ("fireplace_stone" in state.ownedFurniture) {
-                            drawRoundRect(Color(0xFF7A7F85), Offset(w * 0.74f, h * 0.34f), Size(w * 0.20f, h * 0.26f), CornerRadius(6f, 6f))
-                            drawRoundRect(Color(0xFF2B1B12), Offset(w * 0.78f, h * 0.43f), Size(w * 0.12f, h * 0.17f), CornerRadius(6f, 6f))
-                            drawCircle(Color(0xFFFF8A33), radius = w * 0.045f, center = Offset(w * 0.84f, h * 0.53f))
-                            drawCircle(Color(0xFFFFE066), radius = w * 0.025f, center = Offset(w * 0.84f, h * 0.54f))
+                            val flicker = sin(roomPhase * 4f) * 3f
+                            drawRoundRect(Color(0xFF7A7F85), Offset(w * 0.74f, h * 0.33f), Size(w * 0.20f, h * 0.27f), CornerRadius(6f, 6f))
+                            drawRoundRect(Color(0xFF2B1B12), Offset(w * 0.78f, h * 0.42f), Size(w * 0.12f, h * 0.18f), CornerRadius(6f, 6f))
+                            drawCircle(Color(0x44FF9E44), radius = w * 0.075f + flicker, center = Offset(w * 0.84f, h * 0.53f))
+                            drawCircle(Color(0xFFFF8A33), radius = w * 0.044f + flicker * 0.5f, center = Offset(w * 0.84f, h * 0.53f))
+                            drawCircle(Color(0xFFFFE066), radius = w * 0.025f - flicker * 0.3f, center = Offset(w * 0.84f, h * 0.54f))
                         }
 
                         // Cozy Harvest Moon Bed on left
-                        drawRoundRect(Color(0xFF6E4427), Offset(w * 0.06f, h * 0.58f), Size(w * 0.28f, h * 0.28f), CornerRadius(10f, 10f))
-                        drawRoundRect(Color(0xFFFFF7E8), Offset(w * 0.08f, h * 0.60f), Size(w * 0.10f, h * 0.10f), CornerRadius(6f, 6f))
+                        drawRoundRect(Color(0xFF6E4427), Offset(w * 0.05f, h * 0.57f), Size(w * 0.29f, h * 0.29f), CornerRadius(10f, 10f))
+                        drawRoundRect(Color(0xFFFFF7E8), Offset(w * 0.07f, h * 0.59f), Size(w * 0.10f, h * 0.10f), CornerRadius(6f, 6f))
                         drawRoundRect(
                             color = if (state.houseLevel >= 2) Color(0xFFD9534F) else Color(0xFF4D8E52),
-                            topLeft = Offset(w * 0.15f, h * 0.60f),
-                            size = Size(w * 0.18f, h * 0.23f),
+                            topLeft = Offset(w * 0.14f, h * 0.59f),
+                            size = Size(w * 0.19f, h * 0.24f),
                             cornerRadius = CornerRadius(8f, 8f)
                         )
 
+                        // Warm entryway rug & front exit threshold mat at bottom center
+                        drawRoundRect(Color(0xFF9C4E37), Offset(w * 0.43f, h * 0.90f), Size(w * 0.16f, h * 0.08f), CornerRadius(6f, 6f))
+                        drawRoundRect(Color(0xFFE8BE82), Offset(w * 0.445f, h * 0.915f), Size(w * 0.13f, h * 0.05f), CornerRadius(4f, 4f))
+
                         // Owned flower rug in center
                         if ("rug_flower" in state.ownedFurniture) {
-                            drawOval(Color(0xFFE87A90), Offset(w * 0.36f, h * 0.64f), Size(w * 0.32f, h * 0.20f))
-                            drawOval(Color(0xFFFFE4EA), Offset(w * 0.41f, h * 0.68f), Size(w * 0.22f, h * 0.12f))
+                            drawOval(Color(0xFFE87A90), Offset(w * 0.36f, h * 0.63f), Size(w * 0.32f, h * 0.20f))
+                            drawOval(Color(0xFFFFE4EA), Offset(w * 0.41f, h * 0.67f), Size(w * 0.22f, h * 0.12f))
                         }
 
                         // Owned tea table
                         if ("tea_table" in state.ownedFurniture) {
-                            drawRoundRect(Color(0xFF8C5A32), Offset(w * 0.44f, h * 0.66f), Size(w * 0.16f, h * 0.10f), CornerRadius(6f, 6f))
-                            drawCircle(Color(0xFFFFF8EC), radius = 6f, center = Offset(w * 0.49f, h * 0.70f))
-                            drawCircle(Color(0xFF56B870), radius = 6f, center = Offset(w * 0.55f, h * 0.70f))
+                            drawRoundRect(Color(0xFF8C5A32), Offset(w * 0.44f, h * 0.65f), Size(w * 0.16f, h * 0.10f), CornerRadius(6f, 6f))
+                            drawCircle(Color(0xFFFFF8EC), radius = 6f, center = Offset(w * 0.49f, h * 0.69f))
+                            drawCircle(Color(0xFF56B870), radius = 6f, center = Offset(w * 0.55f, h * 0.69f))
                         }
 
-                        // Owned potted indoor plant
+                        // Owned potted indoor plant (subtle gentle sway)
                         if ("indoor_plant" in state.ownedFurniture) {
+                            val sway = sin(roomPhase) * 2.5f
                             drawRoundRect(Color(0xFFB55D3B), Offset(w * 0.82f, h * 0.72f), Size(w * 0.09f, h * 0.13f), CornerRadius(6f, 6f))
-                            drawCircle(Color(0xFF3E9440), radius = w * 0.055f, center = Offset(w * 0.865f, h * 0.68f))
-                            drawCircle(Color(0xFF61BD5A), radius = w * 0.038f, center = Offset(w * 0.89f, h * 0.65f))
+                            drawCircle(Color(0xFF3E9440), radius = w * 0.055f, center = Offset(w * 0.865f + sway, h * 0.68f))
+                            drawCircle(Color(0xFF61BD5A), radius = w * 0.038f, center = Offset(w * 0.89f + sway * 1.2f, h * 0.65f))
                         }
 
                         // Draw farmer inside home
                         val app = state.appearance
                         drawHarvestMoonCharacter(
-                            cx = if (spouse != null) w * 0.44f else w * 0.52f,
-                            cy = h * 0.86f,
+                            cx = if (spouse != null) w * 0.43f else w * 0.51f,
+                            cy = h * 0.85f,
                             scale = 1.15f,
                             gender = app.gender,
                             hairStyle = app.hairStyle,
@@ -187,7 +254,7 @@ fun HouseInteriorOverlay(
                         if (spouse != null) {
                             drawHarvestMoonCharacter(
                                 cx = w * 0.60f,
-                                cy = h * 0.86f,
+                                cy = h * 0.85f,
                                 scale = 1.15f,
                                 gender = spouse.gender,
                                 hairStyle = spouse.hairStyle,
@@ -205,7 +272,7 @@ fun HouseInteriorOverlay(
                     }
                 }
 
-                // Quick Home Actions Row
+                // Quick Home Actions Row (Tidur, Masak, Kostum, Keluar)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -244,6 +311,17 @@ fun HouseInteriorOverlay(
                         Icon(Icons.Rounded.Checkroom, null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Kostum")
+                    }
+                    OutlinedButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("house_exit_button")
+                    ) {
+                        Icon(Icons.Rounded.MeetingRoom, null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Keluar")
                     }
                 }
             }
@@ -395,22 +473,10 @@ fun BarnInteriorOverlay(
                         val w = size.width
                         val h = size.height
 
-                        // Warm rustic barn timber plank wall
+                        // Warm barn timber wall & loft sky window backdrop
                         drawRect(
-                            brush = Brush.verticalGradient(listOf(Color(0xFF9C5E36), Color(0xFF7D4827))),
-                            size = Size(w, h * 0.50f)
+                            brush = Brush.verticalGradient(listOf(Color(0xFF8A4E29), Color(0xFF6B3A1D), Color(0xFF9C6E38)))
                         )
-                        // Vertical barn board seams
-                        for (i in 1..6) {
-                            val lx = w * (i / 7f)
-                            drawLine(Color(0x44422210), Offset(lx, 0f), Offset(lx, h * 0.50f), 2f)
-                        }
-                        // Pitched roof beams
-                        drawLine(Color(0xFF5A3118), Offset(0f, h * 0.14f), Offset(w * 0.50f, 0f), 8f)
-                        drawLine(Color(0xFF5A3118), Offset(w, h * 0.14f), Offset(w * 0.50f, 0f), 8f)
-                        drawLine(Color(0xFF6B3C1E), Offset(0f, h * 0.16f), Offset(w, h * 0.16f), 5f)
-
-                        // Loft window showing live weather & season sky
                         val skyCol = when {
                             state.weather == WeatherType.BADAI -> Color(0xFF475B70)
                             state.weather == WeatherType.HUJAN -> Color(0xFF6A8EA8)
@@ -418,60 +484,71 @@ fun BarnInteriorOverlay(
                             state.season == Season.GUGUR -> Color(0xFFE6B57E)
                             else -> Color(0xFF81D2F7)
                         }
-                        drawRoundRect(Color(0xFF543018), Offset(w * 0.39f, h * 0.17f), Size(w * 0.22f, h * 0.21f), CornerRadius(8f, 8f))
-                        drawRect(skyCol, Offset(w * 0.41f, h * 0.19f), Size(w * 0.18f, h * 0.17f))
-                        drawLine(Color(0xFF543018), Offset(w * 0.50f, h * 0.19f), Offset(w * 0.50f, h * 0.36f), 3f)
-                        drawLine(Color(0xFF543018), Offset(w * 0.41f, h * 0.275f), Offset(w * 0.59f, h * 0.275f), 3f)
+                        drawRoundRect(Color(0xFF543018), Offset(w * 0.40f, h * 0.05f), Size(w * 0.20f, h * 0.17f), CornerRadius(8f, 8f))
+                        drawRect(skyCol, Offset(w * 0.415f, h * 0.068f), Size(w * 0.17f, h * 0.134f))
 
-                        // Earth & golden straw barn floor
-                        drawRect(
-                            brush = Brush.verticalGradient(listOf(Color(0xFFBA894B), Color(0xFF9C6E38))),
-                            topLeft = Offset(0f, h * 0.50f),
-                            size = Size(w, h * 0.50f)
+                        val cam = Camera3D(
+                            target = Vec3(0f, 16f, 0f),
+                            yawRad = 0.18f,
+                            pitchRad = 0.46f,
+                            distance = 250f,
+                            screenW = w,
+                            screenH = h
                         )
-                        // Wooden stall dividers
-                        for (sx in listOf(0.32f, 0.68f)) {
-                            drawRoundRect(Color(0xFF6B3E20), Offset(w * sx, h * 0.41f), Size(w * 0.025f, h * 0.18f), CornerRadius(4f, 4f))
-                        }
-                        drawRoundRect(Color(0xFF7D4B28), Offset(w * 0.04f, h * 0.46f), Size(w * 0.92f, h * 0.03f), CornerRadius(4f, 4f))
+                        val scene = Scene3DCollector(
+                            camera = cam,
+                            sunDir = Vec3(0.4f, 0.85f, 0.35f).normalized(),
+                            ambientSky = Color(0xFFFFD8A8),
+                            fogColor = Color(0xFF7D4827),
+                            isEvening = false
+                        )
 
-                        // Stacked golden hay bales in left corner
-                        drawRoundRect(Color(0xFFE8BE55), Offset(w * 0.05f, h * 0.39f), Size(w * 0.18f, h * 0.11f), CornerRadius(6f, 6f))
-                        drawRoundRect(Color(0xFFD6A840), Offset(w * 0.09f, h * 0.31f), Size(w * 0.14f, h * 0.09f), CornerRadius(6f, 6f))
-                        drawLine(Color(0xFF9E6B24), Offset(w * 0.10f, h * 0.39f), Offset(w * 0.10f, h * 0.50f), 2f)
-                        drawLine(Color(0xFF9E6B24), Offset(w * 0.18f, h * 0.39f), Offset(w * 0.18f, h * 0.50f), 2f)
+                        // 3D Straw & Plank Barn Floor + Stall Fence + Golden Hay Bales + Feeding Trough!
+                        scene.addBeveledBed3D(0f, -6f, 0f, 220f, 6f, 175f, 8f, Color(0xFF704220), Color(0xFFB8884B), depthBias = 60f)
+                        scene.addBox(0f, 0f, -84f, 215f, 75f, 8f, Color(0xFF8C532E), Color(0xFF6E3D1E), depthBias = 40f)
+                        // Stacked 3D hay bales on left
+                        scene.addCylinder(-78f, 0f, -52f, 16f, 16f, 22f, 10, Color(0xFFE5BA4C), Color(0xFFF5D478))
+                        scene.addCylinder(-54f, 0f, -58f, 15f, 15f, 20f, 10, Color(0xFFD6A840), Color(0xFFF2C957))
+                        // Feed & Water Trough on right
+                        scene.addBeveledBed3D(74f, 0f, -52f, 44f, 14f, 22f, 4f, Color(0xFF5D381E), if (feedCount > 0) Color(0xFFF2C957) else Color(0xFF3E2412))
+                        scene.addBeveledBed3D(74f, 0f, -22f, 40f, 12f, 20f, 4f, Color(0xFF5D381E), Color(0xFF4FB6E6))
 
-                        // Feeding & water troughs in right corner
-                        drawRoundRect(Color(0xFF5D381E), Offset(w * 0.72f, h * 0.48f), Size(w * 0.22f, h * 0.09f), CornerRadius(5f, 5f))
-                        if (feedCount > 0) {
-                            drawOval(Color(0xFFF2C957), Offset(w * 0.74f, h * 0.485f), Size(w * 0.18f, h * 0.045f))
-                        }
-                        drawRoundRect(Color(0xFF5D381E), Offset(w * 0.74f, h * 0.60f), Size(w * 0.20f, h * 0.08f), CornerRadius(5f, 5f))
-                        drawOval(Color(0xFF4FB6E6), Offset(w * 0.76f, h * 0.61f), Size(w * 0.16f, h * 0.045f))
-
-                        // Render up to 6 owned livestock inside the diorama using their live behavior/mood
                         val showcase = state.animals.take(6)
                         val slots = listOf(
-                            w * 0.22f to h * 0.73f,
-                            w * 0.44f to h * 0.69f,
-                            w * 0.62f to h * 0.78f,
-                            w * 0.30f to h * 0.87f,
-                            w * 0.54f to h * 0.88f,
-                            w * 0.78f to h * 0.84f
+                            -52f to -4f,
+                            0f to -14f,
+                            52f to 6f,
+                            -36f to 44f,
+                            20f to 48f,
+                            72f to 42f
                         )
                         showcase.forEachIndexed { idx, animal ->
-                            val (ax, ay) = slots[idx]
+                            val (ax, az) = slots[idx]
                             val staged = animal.copy(
                                 x = ax,
-                                y = ay,
+                                y = az,
                                 hopZ = 0f,
+                                vx = 0f,
+                                vy = 0f,
                                 facingLeft = idx % 2 == 1
                             )
-                            drawLivestock(staged, state.worldTime)
+                            Character3DMeshBuilder.addLivestock3D(
+                                scene = scene,
+                                animal = staged,
+                                gy = 0.2f,
+                                time = state.worldTime
+                            )
                             if (animal.hasProduct) {
-                                drawCircle(SunGold, 6f, Offset(ax, ay - 36f))
+                                val readyY = if (animal.type == AnimalType.CHICKEN) 30f else 48f
+                                val rp = cam.project(ax, readyY, az)
+                                if (rp != null) {
+                                    scene.addCustom(rp.depth - 10f) {
+                                        drawCircle(SunGold, (6.5f * rp.perspScale).coerceAtLeast(3f), Offset(rp.sx, rp.sy))
+                                    }
+                                }
                             }
                         }
+                        scene.flushTo(this)
                     }
 
                     if (state.animals.isNotEmpty()) {
@@ -546,18 +623,14 @@ fun BarnInteriorOverlay(
                 if (state.animals.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "Belum ada ternak. Kunjungi Pak Darma di Desa Timur untuk membeli Ayam, Sapi, atau Babi!",
+                            text = "Belum ada ternak. Kunjungi Pak Darma di Desa Timur untuk membeli Ayam, Sapi, Babi, atau Domba!",
                             color = MutedInk
                         )
                     }
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(state.animals, key = { it.animalId }) { animal ->
-                            val prodItemId = when (animal.type) {
-                                AnimalType.CHICKEN -> "egg"
-                                AnimalType.COW -> "milk"
-                                AnimalType.PIG -> "truffle"
-                            }
+                            val prodItemId = animal.type.productId
                             val prodAccent = GameCatalog.items[prodItemId]?.accentColor ?: SunGold
                             val moodPct = (animal.mood * 100).toInt().coerceIn(0, 100)
                             val wetText = if (animal.wetness > 0.18f) " • Basah ${(animal.wetness * 100).toInt()}%" else ""
@@ -1473,3 +1546,540 @@ fun FriendFarmVisitOverlay(
         }
     }
 }
+
+fun isTrophyUnlocked(trophyId: String, state: GameWorldUiState): Boolean = when (trophyId) {
+    "tr_first_harvest" -> state.cropsHarvested >= 5
+    "tr_harvest_master" -> state.cropsHarvested >= 40
+    "tr_artisan_craft" -> (state.dishesCooked + state.itemsCrafted) >= 5
+    "tr_animal_care" -> state.animals.size >= 5 || state.dogAffection >= 5
+    "tr_village_friend" -> state.npcHearts.values.sum() >= 20
+    "tr_blacksmith" -> state.toolLevels.values.any { it >= 2 }
+    "tr_festival_champ" -> state.festivalWins >= 1
+    "tr_cozy_homestead" -> state.houseLevel >= 2 || state.ownedFurniture.size >= 3
+    else -> false
+}
+
+fun trophyProgressText(trophyId: String, state: GameWorldUiState): String = when (trophyId) {
+    "tr_first_harvest" -> "Progres: ${state.cropsHarvested.coerceAtMost(5)}/5 panen"
+    "tr_harvest_master" -> "Progres: ${state.cropsHarvested.coerceAtMost(40)}/40 panen"
+    "tr_artisan_craft" -> "Progres: ${(state.dishesCooked + state.itemsCrafted).coerceAtMost(5)}/5 olahan & masakan"
+    "tr_animal_care" -> "Ternak: ${state.animals.size}/5 • Hati Anjing: ${state.dogAffection}/5"
+    "tr_village_friend" -> "Total Hati Warga: ${state.npcHearts.values.sum().coerceAtMost(20)}/20"
+    "tr_blacksmith" -> "Level Alat Tertinggi: Lv ${state.toolLevels.values.maxOrNull() ?: 1}/2"
+    "tr_festival_champ" -> "Juara Festival: ${state.festivalWins.coerceAtMost(1)}/1"
+    "tr_cozy_homestead" -> "Rumah Lv ${state.houseLevel}/2 • Furnitur ${state.ownedFurniture.size}/3"
+    else -> ""
+}
+
+@Composable
+fun DailySummaryOverlay(
+    report: DailySummaryReport,
+    onClose: () -> Unit
+) {
+    val headerTitle = if (report.faintedAtMidnight) {
+        "Tertidur Larut Malam — Hari ${report.newDay}"
+    } else {
+        "Laporan Pagi — Hari ${report.newDay} (${report.newSeason.label})"
+    }
+    val sub = if (report.faintedAtMidnight) {
+        "Kamu kelelahan saat tengah malam (00:00) dan terbangun pagi hari dengan 75% tenaga."
+    } else {
+        "Tidur nyenyak semalaman! Cek hasil kemarin & perkiraan kebun pagi ini."
+    }
+
+    RusticOverlayShell(
+        title = headerTitle,
+        subtitle = sub,
+        onClose = onClose
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("daily_summary_overlay"),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (report.seasonChanged) {
+                Surface(
+                    color = Color(0xFFFFF3C4),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.5.dp, SunGold, RoundedCornerShape(12.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Celebration, contentDescription = null, tint = WarmTimber)
+                        Text(
+                            text = "Musim Baru Dimulai: Selamat datang di Musim ${report.newSeason.label}!",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = InkBrown
+                        )
+                    }
+                }
+            }
+
+            if (report.festivalNote.isNotEmpty()) {
+                Surface(
+                    color = Color(0xFFFFEBEE),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.5.dp, BerryRed, RoundedCornerShape(12.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = BerryRed)
+                        Text(report.festivalNote, style = MaterialTheme.typography.titleSmall, color = InkBrown)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Left summary: Yesterday's yield
+                Surface(
+                    color = WarmParchment,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .border(1.5.dp, DividerWood, RoundedCornerShape(16.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Catatan Hari ${report.endedDay}", style = MaterialTheme.typography.titleMedium, color = InkBrown)
+                        HorizontalDivider(color = DividerWood)
+                        SummaryStatRow("Pendapatan Kemarin", "+${report.earnedYesterday} G", SunGold)
+                        SummaryStatRow("Tanaman Dipanen", "${report.harvestedYesterday} petak", MeadowGreen)
+                        if (report.spouseMorningNote.isNotEmpty()) {
+                            Surface(
+                                color = Color(0xFFFFEDF2),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, Color(0xFFE598AC), RoundedCornerShape(10.dp))
+                            ) {
+                                Text(
+                                    text = report.spouseMorningNote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkBrown,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Right summary: Today's morning outlook & tomorrow's TV forecast
+                Surface(
+                    color = WarmParchment,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .border(1.5.dp, DividerWood, RoundedCornerShape(16.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Kabar Pagi & Ramalan Cuaca", style = MaterialTheme.typography.titleMedium, color = InkBrown)
+                        HorizontalDivider(color = DividerWood)
+                        SummaryStatRow("Cuaca Hari Ini", report.weatherToday.label, SkyCerulean)
+                        SummaryStatRow("Prakiraan Besok", report.tomorrowForecast.label, WarmTimber)
+                        SummaryStatRow("Tanaman Siap Panen", "${report.cropsGrownCount} petak", MeadowGreen)
+                        SummaryStatRow("Produk Ternak Siap", "${report.productsReadyCount} ekor", SunGold)
+                    }
+                }
+            }
+
+            Button(
+                onClick = onClose,
+                colors = ButtonDefaults.buttonColors(containerColor = MeadowGreen),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("daily_summary_continue_button")
+            ) {
+                Icon(Icons.Rounded.WbSunny, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Mulai Hari ${report.newDay}!")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryStatRow(label: String, value: String, accent: Color) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(CreamParchment)
+            .border(1.dp, DividerWood, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MutedInk)
+        Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = accent)
+    }
+}
+
+@Composable
+fun TvForecastOverlay(
+    state: GameWorldUiState,
+    onClose: () -> Unit
+) {
+    val tomorrow = state.tomorrowWeather
+    val (advice, icon) = when (tomorrow) {
+        WeatherType.CERAH -> Pair(
+            "Besok cerah penuh sinar matahari! Jangan lupa isi gembor dan siram tanaman serta biarkan ayam berjemur.",
+            Icons.Rounded.WbSunny
+        )
+        WeatherType.BERAWAN -> Pair(
+            "Langit berawan sejuk besok. Kelembapan tanah bertahan lebih lama — waktu pas menambang atau mencari barang hutan!",
+            Icons.Rounded.Cloud
+        )
+        WeatherType.BERANGIN -> Pair(
+            "Angin lembah bertiup sejuk besok! Sempurna untuk mengolah keju/benang wol dan memancing di sungai.",
+            Icons.Rounded.Air
+        )
+        WeatherType.HUJAN -> Pair(
+            "Hujan lebat turun besok! Seluruh petak tersiram otomatis, Babi berpeluang mencari Truffle, dan Ikan Lele muncul lebih sering!",
+            Icons.Rounded.Grain
+        )
+        WeatherType.BADAI -> Pair(
+            "Peringatan Badai esok hari! Ternak akan berteduh di dalam kandang dan sungai berpotensi meluap. Siapkan kayu & batu!",
+            Icons.Rounded.Thunderstorm
+        )
+    }
+
+    RusticOverlayShell(
+        title = "TV Prakiraan Cuaca Lembah Panen",
+        subtitle = "Saluran Meteorologi Desa • Hari ${state.day} (${state.season.label})",
+        onClose = onClose
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("tv_forecast_overlay"),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Retro TV Screen Showcase
+            Surface(
+                color = Color(0xFF3E291C),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .weight(1.1f)
+                    .fillMaxHeight()
+                    .border(3.dp, WarmTimber, RoundedCornerShape(18.dp))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(14.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                when (tomorrow) {
+                                    WeatherType.CERAH -> listOf(Color(0xFF56CCF2), Color(0xFFFFE59D))
+                                    WeatherType.HUJAN -> listOf(Color(0xFF355C7D), Color(0xFF6C92B8))
+                                    WeatherType.BADAI -> listOf(Color(0xFF283048), Color(0xFF4A586E))
+                                    else -> listOf(Color(0xFF7EC8E3), Color(0xFFD6EEF8))
+                                }
+                            )
+                        )
+                        .border(2.dp, Color(0xFF20150E), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(16.dp)
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = tomorrow.label,
+                            tint = if (tomorrow == WeatherType.CERAH) SunGold else Color.White,
+                            modifier = Modifier.size(64.dp)
+                        )
+                        Text(
+                            text = "PRAKIRAAN BESOK (HARI ${state.day + 1})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White.copy(alpha = 0.9f)
+                        )
+                        Text(
+                            text = tomorrow.label.uppercase(),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+
+            // Broadcast Details & Tips
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        color = WarmParchment,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.5.dp, DividerWood, RoundedCornerShape(14.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("Siaran Pembawa Berita Dewi:", style = MaterialTheme.typography.titleMedium, color = InkBrown)
+                            Text(advice, style = MaterialTheme.typography.bodyMedium, color = MutedInk)
+                        }
+                    }
+
+                    val nextFest = ((state.day / 5) + 1) * 5
+                    Surface(
+                        color = WarmParchment,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.5.dp, DividerWood, RoundedCornerShape(14.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Kalender Desa", style = MaterialTheme.typography.titleSmall, color = InkBrown)
+                            val festText = if (GameCatalog.isFestivalDay(state.day + 1)) {
+                                "Besok Hari Festival: ${GameCatalog.festivalForSeason(state.season).title}!"
+                            } else {
+                                "Festival berikutnya pada Hari ke-$nextFest."
+                            }
+                            Text(festText, style = MaterialTheme.typography.bodySmall, color = MutedInk)
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onClose,
+                    colors = ButtonDefaults.buttonColors(containerColor = WarmTimber),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("tv_close_button")
+                ) {
+                    Text("Matikan TV")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ArtisanMakerOverlay(
+    state: GameWorldUiState,
+    onCraft: (ArtisanRecipeDef) -> Unit,
+    onClose: () -> Unit
+) {
+    RusticOverlayShell(
+        title = "Mesin Pengolahan Hasil Kebun (Artisan)",
+        subtitle = "Olah susu, telur, wol domba, truffle, & daun teh menjadi barang bernilai tinggi! (Total diolah: ${state.itemsCrafted})",
+        onClose = onClose
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("artisan_maker_overlay"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(GameCatalog.artisanRecipes, key = { it.id }) { recipe ->
+                val inDef = GameCatalog.items[recipe.inputItemId]
+                val outDef = GameCatalog.items[recipe.outputItemId]
+                val owned = state.inventory[recipe.inputItemId] ?: 0
+                val ready = owned >= recipe.inputQty
+
+                Surface(
+                    color = WarmParchment,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.5.dp, if (ready) SunGold else DividerWood, RoundedCornerShape(14.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            ItemArtworkIcon(
+                                itemId = recipe.outputItemId,
+                                accentColor = outDef?.accentColor ?: SunGold,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "${outDef?.name ?: recipe.outputItemId} • Jual ${recipe.sellPrice} G",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = InkBrown
+                                )
+                                Text(
+                                    text = "${recipe.machineName} • Bahan: ${recipe.inputQty}x ${inDef?.name ?: recipe.inputItemId} (Punya: $owned)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (ready) MeadowGreen else MutedInk
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = { onCraft(recipe) },
+                            enabled = ready,
+                            colors = ButtonDefaults.buttonColors(containerColor = MeadowGreen),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("craft_${recipe.id}_button")
+                        ) {
+                            Text("Olah 1")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TrophiesOverlay(
+    state: GameWorldUiState,
+    onClaimTrophy: (TrophyDef) -> Unit,
+    onClose: () -> Unit
+) {
+    val claimedCount = state.claimedTrophyIds.size
+    val totalCount = GameCatalog.trophies.size
+
+    RusticOverlayShell(
+        title = "Galeri Piala & Pencapaian Lembah",
+        subtitle = "Terklaim: $claimedCount/$totalCount Piala • Selesaikan pencapaian untuk hadiah Gold & Item langka!",
+        onClose = onClose
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("trophies_overlay"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(GameCatalog.trophies, key = { it.id }) { trophy ->
+                val claimed = trophy.id in state.claimedTrophyIds
+                val unlocked = isTrophyUnlocked(trophy.id, state)
+                val progressText = trophyProgressText(trophy.id, state)
+                val rewardItemName = trophy.rewardItemId.takeIf { it.isNotEmpty() }?.let { GameCatalog.items[it]?.name ?: it }
+                val rewardSummary = "+${trophy.rewardGold} G" + if (rewardItemName != null) " & +${trophy.rewardItemQty}x $rewardItemName" else ""
+
+                Surface(
+                    color = WarmParchment,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            width = if (!claimed && unlocked) 2.dp else 1.dp,
+                            color = when {
+                                claimed -> MeadowGreen
+                                unlocked -> SunGold
+                                else -> DividerWood
+                            },
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                color = if (claimed || unlocked) Color(0xFFFFF4D1) else CreamParchment,
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .border(1.5.dp, if (claimed || unlocked) SunGold else DividerWood, CircleShape)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.WorkspacePremium,
+                                        contentDescription = trophy.title,
+                                        tint = if (claimed) MeadowGreen else if (unlocked) SunGold else MutedInk,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(trophy.title, style = MaterialTheme.typography.titleMedium, color = InkBrown)
+                                Text(trophy.requirementText, style = MaterialTheme.typography.bodySmall, color = MutedInk)
+                                Text(
+                                    text = "$progressText • Hadiah: $rewardSummary",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (unlocked) WarmTimber else MutedInk
+                                )
+                            }
+                        }
+
+                        when {
+                            claimed -> {
+                                Text(
+                                    text = "Terklaim ✓",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MeadowGreen,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                            }
+                            unlocked -> {
+                                Button(
+                                    onClick = { onClaimTrophy(trophy) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = SunGold, contentColor = InkBrown),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("claim_trophy_${trophy.id}_button")
+                                ) {
+                                    Text("Klaim")
+                                }
+                            }
+                            else -> {
+                                OutlinedButton(
+                                    onClick = {},
+                                    enabled = false,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("Belum")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

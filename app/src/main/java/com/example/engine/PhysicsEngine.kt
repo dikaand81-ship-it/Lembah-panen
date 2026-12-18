@@ -12,6 +12,11 @@ class PhysicsEngine {
     private var smokeAccumulator = 0f
     private var weatherParticleAccumulator = 0f
     private var lightningTimer = 7f
+    private var houseDoorCooldown = 0f
+
+    fun resetHouseDoorCooldown(seconds: Float = 1.6f) {
+        houseDoorCooldown = seconds
+    }
 
     fun step(
         state: GameWorldUiState,
@@ -22,6 +27,9 @@ class PhysicsEngine {
         val dt = dtRaw.coerceIn(0.001f, 0.05f)
         val paused = state.activeOverlay != ActiveOverlay.NONE
         val newWorldTime = state.worldTime + dt
+        if (!paused) {
+            houseDoorCooldown = (houseDoorCooldown - dt).coerceAtLeast(0f)
+        }
 
         // Wind, river flood level & storm lightning always update smoothly
         val globalWind = WorldConfig.windField(state.player.x, state.player.y, newWorldTime, state.weather)
@@ -44,12 +52,15 @@ class PhysicsEngine {
             }
         }
 
+        val hitShakeTimer = (state.hitShakeTimer - dt).coerceAtLeast(0f)
+
         if (paused) {
             return state.copy(
                 worldTime = newWorldTime,
                 windStrength = globalWind,
                 riverFloodLevel = floodLevel,
-                lightningFlash = lightning
+                lightningFlash = lightning,
+                hitShakeTimer = hitShakeTimer
             )
         }
 
@@ -59,6 +70,21 @@ class PhysicsEngine {
         if (minuteAccumulator >= 1.25f) {
             minuteAccumulator -= 1.25f
             minuteOfDay = (minuteOfDay + 1).coerceAtMost(1440)
+        }
+
+        if (state.inHouseRoom) {
+            return stepHouseRoom(
+                state = state,
+                dt = dt,
+                joyX = joyX,
+                joyY = joyY,
+                newWorldTime = newWorldTime,
+                windStrength = globalWind,
+                floodLevel = floodLevel,
+                lightning = lightning,
+                minuteOfDay = minuteOfDay,
+                hitShakeTimer = hitShakeTimer
+            )
         }
 
         // 1. Player kinematics with camera-relative 3D movement, soil mud drag & flood riverbank interaction
@@ -94,7 +120,15 @@ class PhysicsEngine {
         val (nx, ny) = moveWithCollisions(state.player.x, state.player.y, vx * dt, vy * dt, 18f, state.weather, floodLevel)
         val speed = hypot(vx, vy)
 
-        val facing = if (inputMag > 0.15f) {
+        val facing = if (state.isFirstPerson && inputMag <= 0.15f) {
+            val fx = -sinYaw
+            val fz = -cosYaw
+            if (abs(fx) > abs(fz)) {
+                if (fx < 0f) FacingDir.LEFT else FacingDir.RIGHT
+            } else {
+                if (fz < 0f) FacingDir.UP else FacingDir.DOWN
+            }
+        } else if (inputMag > 0.15f) {
             if (abs(worldJoyX) > abs(worldJoyZ)) {
                 if (worldJoyX < 0f) FacingDir.LEFT else FacingDir.RIGHT
             } else {
@@ -193,12 +227,24 @@ class PhysicsEngine {
 
         var healthSum = 0f
         var healthCount = 0
+        var spouseWateredCoord: Pair<Int, Int>? = null
+        if (state.spouseNpcId.isNotBlank() && minuteOfDay in 410..620 && !isRaining && Random.nextFloat() < dt * 0.35f) {
+            val dryPlot = state.plots.firstOrNull { it.cropId.isNotEmpty() && it.moisture < 0.55f }
+            if (dryPlot != null) {
+                spouseWateredCoord = Pair(dryPlot.col, dryPlot.row)
+                val (spx, spy) = WorldConfig.plotCenter(dryPlot.col, dryPlot.row)
+                newFloats.add(FloatingText("♥ Disiram Pasangan", spx, spy - 28f, Color(0xFFFFB5D6)))
+                repeat(4) {
+                    newParticles.add(Particle(spx, spy, 10f, (Random.nextFloat() - 0.5f) * 50f, (Random.nextFloat() - 0.5f) * 50f, 65f, 4f, Color(0xFF8BE8FF), 0.5f, 0.5f, ParticleKind.WATER_DROP))
+                }
+            }
+        }
         val updatedPlots = state.plots.map { plot ->
             val (px, py) = WorldConfig.plotCenter(plot.col, plot.row)
             val isIrrigated = Pair(plot.col, plot.row) in irrigatedCoords
             val localWind = WorldConfig.windField(px, py, newWorldTime, state.weather)
 
-            var moisture = plot.moisture
+            var moisture = if (spouseWateredCoord?.first == plot.col && spouseWateredCoord.second == plot.row) 0.90f else plot.moisture
             var puddleDepth = plot.puddleDepth
             var compaction = plot.compaction
 
@@ -533,6 +579,28 @@ class PhysicsEngine {
                             }
                         }
                     }
+
+                    AnimalType.SHEEP -> {
+                        if (isRaining) {
+                            wetness = (wetness + dt * 0.08f).coerceAtMost(0.65f)
+                            behavior = AnimalBehavior.HUDDLING_SHELTER
+                            tx = 1525f + (idx % 2) * 56f
+                            ty = 795f + (idx % 2) * 18f
+                        } else {
+                            wetness = (wetness - dt * 0.12f).coerceAtLeast(0f)
+                            if (aiTimer <= 0f) {
+                                aiTimer = 3.1f + Random.nextFloat() * 4.2f
+                                val roll = Random.nextFloat()
+                                behavior = when {
+                                    roll < 0.55f -> AnimalBehavior.GRAZING
+                                    roll < 0.80f -> AnimalBehavior.ROAMING
+                                    else -> AnimalBehavior.SUNBATHING
+                                }
+                                tx = 1540f + Random.nextFloat() * 440f
+                                ty = 835f + Random.nextFloat() * 380f
+                            }
+                        }
+                    }
                 }
             }
 
@@ -608,8 +676,9 @@ class PhysicsEngine {
         remainingPellets.removeAll { it.id in eatenPelletIds }
 
         // 5. Villager NPC schedules & physical greeting behavior
+        val isFestivalToday = GameCatalog.isFestivalDay(state.day)
         val updatedNpcs = state.npcs.map { npc ->
-            val (tx, ty, activity) = WorldConfig.npcScheduleTarget(npc.id, minuteOfDay, state.weather)
+            val (tx, ty, activity) = WorldConfig.npcScheduleTarget(npc.id, minuteOfDay, state.weather, isFestivalToday)
             val dPlayer = WorldConfig.dist(npc.x, npc.y, nx, ny)
             var nvx = npc.vx
             var nvy = npc.vy
@@ -669,6 +738,54 @@ class PhysicsEngine {
             )
         }
 
+        // 5b. Loyal 3D Pet Dog Companion ("Pipo") smooth follow & trot physics
+        var dogX = state.dogX
+        var dogY = state.dogY
+        var dogVx = state.dogVx
+        var dogVy = state.dogVy
+        var dogFacingLeft = state.dogFacingLeft
+        var dogWalkPhase = state.dogWalkPhase
+        var dogHopZ = (state.dogHopZ + state.dogHopVz * dt)
+        var dogHopVz = (state.dogHopVz - 520f * dt)
+        if (dogHopZ <= 0f) {
+            dogHopZ = 0f
+            dogHopVz = 0f
+        }
+        val followOffsetX = if (facing == FacingDir.RIGHT) -54f else if (facing == FacingDir.LEFT) 54f else -46f
+        val followOffsetY = if (facing == FacingDir.DOWN) -48f else 48f
+        val targetDogX = (nx + followOffsetX).coerceIn(100f, WorldConfig.WORLD_W - 100f)
+        val targetDogY = (ny + followOffsetY).coerceIn(WorldConfig.MOUNTAIN_MIN_Y + 20f, WorldConfig.WORLD_H - 100f)
+        val dDog = WorldConfig.dist(dogX, dogY, targetDogX, targetDogY)
+        if (dDog > 620f) {
+            // Re-sync near farmer after fast travel or exiting buildings
+            dogX = nx + followOffsetX * 0.8f
+            dogY = ny + followOffsetY * 0.8f
+            dogVx = 0f
+            dogVy = 0f
+        } else {
+            val desiredDogSpeed = when {
+                dDog > 135f -> 235f
+                dDog > 44f -> 155f
+                else -> 0f
+            }
+            val dvxTarget = if (desiredDogSpeed > 0f && dDog > 1f) ((targetDogX - dogX) / dDog) * desiredDogSpeed else 0f
+            val dvyTarget = if (desiredDogSpeed > 0f && dDog > 1f) ((targetDogY - dogY) / dDog) * desiredDogSpeed else 0f
+            dogVx += (dvxTarget - dogVx) * (dt * 7.5f).coerceAtMost(1f)
+            dogVy += (dvyTarget - dogVy) * (dt * 7.5f).coerceAtMost(1f)
+            val (nextDx, nextDy) = moveWithCollisions(dogX, dogY, dogVx * dt, dogVy * dt, 13f, state.weather, floodLevel)
+            dogX = nextDx
+            dogY = nextDy
+            val dSpd = hypot(dogVx, dogVy)
+            if (dSpd > 8f) {
+                dogWalkPhase += dt * (dSpd * 0.085f)
+                if (abs(dogVx) > 6f) dogFacingLeft = dogVx < 0f
+            } else {
+                dogVx = 0f
+                dogVy = 0f
+                if (abs(nx - dogX) > 10f) dogFacingLeft = nx < dogX
+            }
+        }
+
         // 6. Fishing bobber river-current & bite physics
         var fishing = state.fishing
         if (fishing.active) {
@@ -704,6 +821,7 @@ class PhysicsEngine {
         // 7. Dropped items gravity bounce + smooth magnet into farmer's bag
         var inventory = state.inventory
         var cropsHarvested = state.cropsHarvested
+        var todayHarvested = state.todayHarvested
         val remainingDrops = mutableListOf<DroppedItem>()
         for (drop in state.droppedItems) {
             val nAge = drop.age + dt
@@ -730,6 +848,7 @@ class PhysicsEngine {
                     inventory = inventory + (drop.itemId to ((inventory[drop.itemId] ?: 0) + 1))
                     if (GameCatalog.cropById.containsKey(drop.itemId)) {
                         cropsHarvested += 1
+                        todayHarvested += 1
                     }
                     val itemName = GameCatalog.items[drop.itemId]?.name ?: drop.itemId
                     newFloats.add(FloatingText("+1 $itemName", nx, ny - 46f, Color(0xFFFFF1A8)))
@@ -871,9 +990,34 @@ class PhysicsEngine {
                 plots = updatedPlots,
                 animals = updatedAnimals,
                 npcs = updatedNpcs,
+                dogX = dogX,
+                dogY = dogY,
                 fishing = fishing
             )
         )
+
+        // Auto-enter walkable 3D farmhouse room when walking directly into the porch doorway!
+        val distToDoor = WorldConfig.dist(nx, ny, WorldConfig.farmhouseDoor.first, WorldConfig.farmhouseDoor.second)
+        val autoEnteredHouse = houseDoorCooldown <= 0f &&
+            distToDoor < 26f &&
+            vy < -12f &&
+            speed > 30f &&
+            !fishing.active
+        if (autoEnteredHouse) {
+            houseDoorCooldown = 2.0f
+        }
+
+        val finalPlayer = if (autoEnteredHouse) {
+            newPlayer.copy(
+                x = 320f,
+                y = 376f,
+                vx = 0f,
+                vy = 0f,
+                facing = FacingDir.UP,
+                walkPhase = 0f,
+                stepHopZ = 0f
+            )
+        } else newPlayer
 
         return state.copy(
             worldTime = newWorldTime,
@@ -881,21 +1025,171 @@ class PhysicsEngine {
             riverFloodLevel = floodLevel,
             farmSoilHealthAvg = farmSoilHealthAvg,
             lightningFlash = lightning,
+            hitShakeTimer = hitShakeTimer,
             minuteOfDay = minuteOfDay,
-            player = newPlayer,
-            cameraX = camX,
-            cameraY = camY,
+            player = finalPlayer,
+            cameraX = if (autoEnteredHouse) 320f else camX,
+            cameraY = if (autoEnteredHouse) 260f else camY,
+            inHouseRoom = autoEnteredHouse || state.inHouseRoom,
+            savedOutsideX = if (autoEnteredHouse) WorldConfig.farmhouseDoor.first else state.savedOutsideX,
+            savedOutsideY = if (autoEnteredHouse) WorldConfig.farmhouseDoor.second + 22f else state.savedOutsideY,
             plots = updatedPlots,
             animals = updatedAnimals,
             npcs = updatedNpcs,
+            dogX = dogX,
+            dogY = dogY,
+            dogVx = dogVx,
+            dogVy = dogVy,
+            dogFacingLeft = dogFacingLeft,
+            dogWalkPhase = dogWalkPhase,
+            dogHopZ = dogHopZ,
+            dogHopVz = dogHopVz,
             inventory = inventory,
             cropsHarvested = cropsHarvested,
+            todayHarvested = todayHarvested,
             particles = aliveParticles,
             feedPellets = remainingPellets,
             droppedItems = remainingDrops,
             floatingTexts = aliveFloats,
             fishing = fishing,
             contextActionLabel = actionLabel,
+            nearbyHint = hint
+        )
+    }
+
+    private fun stepHouseRoom(
+        state: GameWorldUiState,
+        dt: Float,
+        joyX: Float,
+        joyY: Float,
+        newWorldTime: Float,
+        windStrength: Float,
+        floodLevel: Float,
+        lightning: Float,
+        minuteOfDay: Int,
+        hitShakeTimer: Float
+    ): GameWorldUiState {
+        val inputMag = hypot(joyX, joyY).coerceAtMost(1f)
+        val maxSpeed = 215f
+        val cosYaw = cos(state.cameraYaw)
+        val sinYaw = sin(state.cameraYaw)
+        val worldJoyX = joyX * cosYaw + joyY * sinYaw
+        val worldJoyZ = -joyX * sinYaw + joyY * cosYaw
+
+        val targetVx = if (inputMag > 0.08f) worldJoyX * maxSpeed else 0f
+        val targetVy = if (inputMag > 0.08f) worldJoyZ * maxSpeed else 0f
+
+        var vx = state.player.vx + (targetVx - state.player.vx) * (14f * dt).coerceAtMost(1f)
+        var vy = state.player.vy + (targetVy - state.player.vy) * (14f * dt).coerceAtMost(1f)
+        if (hypot(vx, vy) < 3f && inputMag <= 0.08f) {
+            vx = 0f; vy = 0f
+        }
+
+        val r = 18f
+        var nx = (state.player.x + vx * dt).coerceIn(102f, 538f)
+        var ny = (state.player.y + vy * dt).coerceIn(106f, 424f)
+
+        val indoorColliders = listOf(
+            androidx.compose.ui.geometry.Rect(98f, 98f, 186f, 206f),   // Bed
+            androidx.compose.ui.geometry.Rect(434f, 108f, 544f, 178f), // Kitchen Hearth
+            androidx.compose.ui.geometry.Rect(90f, 248f, 150f, 340f),  // Wardrobe
+            androidx.compose.ui.geometry.Rect(102f, 372f, 152f, 412f), // Retro TV
+            androidx.compose.ui.geometry.Rect(492f, 248f, 552f, 340f)  // Decor Desk
+        )
+        for (rect in indoorColliders) {
+            val exp = androidx.compose.ui.geometry.Rect(rect.left - r, rect.top - r, rect.right + r, rect.bottom + r)
+            if (exp.contains(androidx.compose.ui.geometry.Offset(nx, state.player.y))) nx = state.player.x
+            if (exp.contains(androidx.compose.ui.geometry.Offset(nx, ny))) ny = state.player.y
+        }
+        if (state.ownedFurniture.contains("tea_table")) {
+            val dTable = WorldConfig.dist(nx, ny, 320f, 260f)
+            if (dTable in 0.1f..44f) {
+                val push = 44f - dTable
+                nx += ((nx - 320f) / dTable) * push
+                ny += ((ny - 260f) / dTable) * push
+            }
+        }
+
+        val speed = hypot(vx, vy)
+        val facing = if (state.isFirstPerson && inputMag <= 0.15f) {
+            val fx = -sinYaw
+            val fz = -cosYaw
+            if (abs(fx) > abs(fz)) {
+                if (fx < 0f) FacingDir.LEFT else FacingDir.RIGHT
+            } else {
+                if (fz < 0f) FacingDir.UP else FacingDir.DOWN
+            }
+        } else if (inputMag > 0.15f) {
+            if (abs(worldJoyX) > abs(worldJoyZ)) {
+                if (worldJoyX < 0f) FacingDir.LEFT else FacingDir.RIGHT
+            } else {
+                if (worldJoyZ < 0f) FacingDir.UP else FacingDir.DOWN
+            }
+        } else state.player.facing
+
+        val walkPhase = if (speed > 10f) state.player.walkPhase + dt * (speed * 0.07f) else 0f
+        val stepHopZ = if (speed > 10f) abs(sin(walkPhase)) * 4.8f else 0f
+        var blinkTimer = state.player.blinkTimer - dt
+        if (blinkTimer <= -0.14f) blinkTimer = 2.6f + Random.nextFloat() * 2.8f
+
+        val newPlayer = state.player.copy(
+            x = nx,
+            y = ny,
+            vx = vx,
+            vy = vy,
+            facing = facing,
+            walkPhase = walkPhase,
+            stepHopZ = stepHopZ,
+            blinkTimer = blinkTimer
+        )
+        val targetCamX = if (state.isFirstPerson) nx else nx.coerceIn(220f, 420f)
+        val targetCamY = if (state.isFirstPerson) ny else ny.coerceIn(190f, 320f)
+        val camX = state.cameraX + (targetCamX - state.cameraX) * (dt * 7f).coerceAtMost(1f)
+        val camY = state.cameraY + (targetCamY - state.cameraY) * (dt * 7f).coerceAtMost(1f)
+
+        val aliveFloats = state.floatingTexts.mapNotNull { ft ->
+            val nl = ft.life - dt
+            if (nl <= 0f) null else ft.copy(y = ft.y - dt * 18f, life = nl)
+        }
+
+        // Auto-exit back to garden porch when walking onto exit doormat
+        val autoExit = houseDoorCooldown <= 0f &&
+            nx in 280f..360f &&
+            ny > 406f &&
+            vy > 12f &&
+            speed > 28f
+        if (autoExit) {
+            houseDoorCooldown = 2.0f
+            val ox = state.savedOutsideX
+            val oy = state.savedOutsideY.coerceAtLeast(WorldConfig.farmhouseDoor.second + 20f)
+            return state.copy(
+                worldTime = newWorldTime,
+                windStrength = windStrength,
+                riverFloodLevel = floodLevel,
+                lightningFlash = lightning,
+                hitShakeTimer = hitShakeTimer,
+                minuteOfDay = minuteOfDay,
+                inHouseRoom = false,
+                player = newPlayer.copy(x = ox, y = oy, vx = 0f, vy = 0f, facing = FacingDir.DOWN, walkPhase = 0f, stepHopZ = 0f),
+                cameraX = ox,
+                cameraY = oy,
+                floatingTexts = aliveFloats
+            )
+        }
+
+        val (actLabel, hint) = computeHouseContextAction(state.copy(player = newPlayer))
+        return state.copy(
+            worldTime = newWorldTime,
+            windStrength = windStrength,
+            riverFloodLevel = floodLevel,
+            lightningFlash = lightning,
+            hitShakeTimer = hitShakeTimer,
+            minuteOfDay = minuteOfDay,
+            player = newPlayer,
+            cameraX = camX,
+            cameraY = camY,
+            floatingTexts = aliveFloats,
+            contextActionLabel = actLabel,
             nearbyHint = hint
         )
     }
@@ -968,6 +1262,16 @@ class PhysicsEngine {
         return Pair(nx, ny)
     }
 
+    fun getFacingTilePoint(state: GameWorldUiState): Pair<Float, Float> {
+        if (state.isFirstPerson) {
+            val reach = 46f
+            val fx = -sin(state.cameraYaw)
+            val fz = -cos(state.cameraYaw)
+            return Pair(state.player.x + fx * reach, state.player.y + fz * reach)
+        }
+        return getFacingTilePoint(state.player)
+    }
+
     fun getFacingTilePoint(player: PlayerPhysicsState): Pair<Float, Float> {
         val reach = 42f
         return when (player.facing) {
@@ -978,7 +1282,87 @@ class PhysicsEngine {
         }
     }
 
+    private fun computeHouseContextAction(state: GameWorldUiState): Pair<String, String> {
+        val px = state.player.x
+        val py = state.player.y
+        return when {
+            WorldConfig.dist(px, py, 142f, 152f) < 74f ->
+                Pair("Tidur", "Kasur Empuk — Tidur & simpan progres ke esok hari")
+            WorldConfig.dist(px, py, 488f, 144f) < 78f ->
+                Pair("Masak", "Tungku Dapur Rumah — Masak hidangan lezat")
+            WorldConfig.dist(px, py, 118f, 294f) < 68f ->
+                Pair("Kostum", "Lemari Cermin — Ganti baju, rambut & topi")
+            WorldConfig.dist(px, py, 126f, 392f) < 74f ->
+                Pair("TV Cuaca", "TV Prakiraan Cuaca — Ramalan esok: ${state.tomorrowWeather.label}")
+            WorldConfig.dist(px, py, 522f, 294f) < 68f ->
+                Pair("Dekor", "Meja Dekorasi — Beli perabot & perluas rumah")
+            state.spouseNpcId.isNotBlank() && WorldConfig.dist(px, py, 368f, 220f) < 68f -> {
+                val spName = state.npcs.firstOrNull { it.id == state.spouseNpcId }?.name ?: "Pasangan"
+                Pair("Sapa", "Sapa $spName di rumah ♥")
+            }
+            WorldConfig.dist(px, py, 320f, 416f) < 64f ->
+                Pair("Keluar", "Keluar kembali ke halaman kebun")
+            else ->
+                Pair("Dekor", "Rumah Lv ${state.houseLevel} — Dekati kasur, TV, dapur, lemari, atau pintu keluar")
+        }
+    }
+
+    private fun performHouseAction(state: GameWorldUiState): ActionOutcome {
+        val px = state.player.x
+        val py = state.player.y
+        if (WorldConfig.dist(px, py, 142f, 152f) < 74f) {
+            return ActionOutcome(state = state, shouldSleep = true, sfx = FarmSfx.HEART)
+        }
+        if (WorldConfig.dist(px, py, 488f, 144f) < 78f) {
+            return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.KITCHEN), sfx = FarmSfx.UI_TAP)
+        }
+        if (WorldConfig.dist(px, py, 118f, 294f) < 68f) {
+            return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.WARDROBE), sfx = FarmSfx.UI_TAP)
+        }
+        if (WorldConfig.dist(px, py, 126f, 392f) < 74f) {
+            return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.TV_FORECAST), sfx = FarmSfx.UI_TAP)
+        }
+        if (WorldConfig.dist(px, py, 522f, 294f) < 68f) {
+            return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.HOUSE_INTERIOR), sfx = FarmSfx.UI_TAP)
+        }
+        if (state.spouseNpcId.isNotBlank() && WorldConfig.dist(px, py, 368f, 220f) < 68f) {
+            val sp = state.npcs.firstOrNull { it.id == state.spouseNpcId }
+            if (sp != null) {
+                val bonusEnergy = (state.energy + 15).coerceAtMost(state.maxEnergy)
+                return ActionOutcome(
+                    state = state.copy(
+                        energy = bonusEnergy,
+                        activeOverlay = ActiveOverlay.DIALOG,
+                        activeDialog = ActiveDialog(
+                            npc = sp,
+                            message = "Selamat datang di rumah, ${state.appearance.farmerName}! Teh hangat sudah kuseduh untukmu. (+15 Tenaga) ♥",
+                            hearts = state.npcHearts[sp.id] ?: 50,
+                            expression = NpcExpression.LOVE
+                        )
+                    ),
+                    sfx = FarmSfx.HEART
+                )
+            }
+        }
+        if (WorldConfig.dist(px, py, 320f, 416f) < 64f) {
+            houseDoorCooldown = 2.0f
+            val ox = state.savedOutsideX
+            val oy = state.savedOutsideY.coerceAtLeast(WorldConfig.farmhouseDoor.second + 20f)
+            return ActionOutcome(
+                state = state.copy(
+                    inHouseRoom = false,
+                    player = state.player.copy(x = ox, y = oy, vx = 0f, vy = 0f, facing = FacingDir.DOWN),
+                    cameraX = ox,
+                    cameraY = oy
+                ),
+                sfx = FarmSfx.UI_TAP
+            )
+        }
+        return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.HOUSE_INTERIOR), sfx = FarmSfx.UI_TAP)
+    }
+
     fun computeContextAction(state: GameWorldUiState): Pair<String, String> {
+        if (state.inHouseRoom) return computeHouseContextAction(state)
         val px = state.player.x
         val py = state.player.y
 
@@ -997,14 +1381,37 @@ class PhysicsEngine {
             return Pair(action, "${nearNpc.name} • ${nearNpc.activityLabel}")
         }
 
-        // Check farmhouse door (Enter Cozy House Interior!)
-        if (WorldConfig.dist(px, py, WorldConfig.farmhouseDoor.first, WorldConfig.farmhouseDoor.second) < 66f) {
-            return Pair("Masuk", "Interior Rumah (Tidur, Dekorasi & Perluas)")
+        // Check wild forageable mushrooms, berries, or herbs!
+        val nearForage = state.forageItems.minByOrNull { WorldConfig.dist(px, py, it.x, it.y) }
+        if (nearForage != null && WorldConfig.dist(px, py, nearForage.x, nearForage.y) < 64f) {
+            val itemName = GameCatalog.items[nearForage.itemId]?.name ?: "Hasil Alam"
+            return Pair("Ambil", "Petik $itemName segar di alam liar")
         }
 
-        // Check red barn door (Enter Livestock Barn Interior!)
-        if (WorldConfig.dist(px, py, WorldConfig.barnDoorPos.first, WorldConfig.barnDoorPos.second) < 68f) {
+        // Check Mountain Summit Shrine!
+        if (WorldConfig.dist(px, py, WorldConfig.mountainSummitPos.first, WorldConfig.mountainSummitPos.second) < 96f) {
+            return if (state.lastShrineDay < state.day) {
+                Pair("Berdoa", "Kuil Puncak Gunung — Pulihkan Tenaga & Berkah Kristal")
+            } else {
+                Pair("Kuil", "Sudah berdoa hari ini — nikmati panorama puncak!")
+            }
+        }
+
+        // Check farmhouse door (Enter Cozy Walkable 3D House Room!)
+        if (WorldConfig.dist(px, py, WorldConfig.farmhouseDoor.first, WorldConfig.farmhouseDoor.second) < 66f) {
+            return Pair("Masuk", "Masuk ke Ruangan Dalam Rumah 3D")
+        }
+
+        // Check red barn door or chicken coop door
+        if (WorldConfig.dist(px, py, WorldConfig.barnDoorPos.first, WorldConfig.barnDoorPos.second) < 68f ||
+            WorldConfig.dist(px, py, WorldConfig.chickenCoopDoorPos.first, WorldConfig.chickenCoopDoorPos.second) < 64f
+        ) {
             return Pair("Kandang", "Interior Kandang (Kelola Ternak & Perluas)")
+        }
+
+        // Check Artisan Craft Station near Barn
+        if (WorldConfig.dist(px, py, WorldConfig.artisanStationPos.first, WorldConfig.artisanStationPos.second) < 76f) {
+            return Pair("Olah", "Mesin Olahan Artisan (Keju, Mayones, Benang Wol, Teh)")
         }
 
         // Check Northern Mine Entrance!
@@ -1043,6 +1450,11 @@ class PhysicsEngine {
             }
         }
 
+        // Check nearby loyal pet dog Pipo
+        if (state.selectedTool == ToolType.HAND && WorldConfig.dist(px, py, state.dogX, state.dogY) < 62f) {
+            return Pair("Elus", "Elus ${state.dogName} (${state.dogAffection}/10 ♥)")
+        }
+
         // Check nearby animal when using Hand or Feed
         val nearAnimal = state.animals.minByOrNull { WorldConfig.dist(px, py, it.x, it.y) }
         if (nearAnimal != null && WorldConfig.dist(px, py, nearAnimal.x, nearAnimal.y) < 68f) {
@@ -1079,12 +1491,14 @@ class PhysicsEngine {
             ToolType.AXE -> "Kapak ${GameCatalog.toolTierName(state.toolLevels["AXE"] ?: 1)} • Tebang pohon"
             ToolType.PICKAXE -> "Beliung ${GameCatalog.toolTierName(state.toolLevels["PICKAXE"] ?: 1)} • Pecah batu/tambang"
             ToolType.FEED -> "Pakan tersisa: ${state.inventory["feed"] ?: 0}"
+            ToolType.FERTILIZER -> "Pupuk tersisa: ${state.inventory["fertilizer"] ?: 0}"
             else -> ""
         }
         return Pair(state.selectedTool.shortLabel, hint)
     }
 
     fun performPrimaryAction(state: GameWorldUiState): ActionOutcome {
+        if (state.inHouseRoom) return performHouseAction(state)
         val px = state.player.x
         val py = state.player.y
 
@@ -1113,12 +1527,75 @@ class PhysicsEngine {
             )
         }
 
-        // 2. Interactive world stations (House Interior, Barn Interior, Mine Entrance, Kitchen, Shipping, Board)
-        if (WorldConfig.dist(px, py, WorldConfig.farmhouseDoor.first, WorldConfig.farmhouseDoor.second) < 66f) {
-            return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.HOUSE_INTERIOR), sfx = FarmSfx.UI_TAP)
+        // 1b. Pick up nearby wild forageable mushroom / berry / herb!
+        val nearForage = state.forageItems.minByOrNull { WorldConfig.dist(px, py, it.x, it.y) }
+        if (nearForage != null && WorldConfig.dist(px, py, nearForage.x, nearForage.y) < 64f) {
+            val itemName = GameCatalog.items[nearForage.itemId]?.name ?: "Hasil Alam"
+            val drop = DroppedItem(nextId++, nearForage.itemId, nearForage.x, nearForage.y, 12f, 0f, -15f, 175f)
+            return ActionOutcome(
+                state = state.copy(
+                    forageItems = state.forageItems.filterNot { it.id == nearForage.id },
+                    droppedItems = state.droppedItems + drop,
+                    player = state.player.copy(toolSwingActive = true, toolSwingProgress = 0.01f),
+                    floatingTexts = state.floatingTexts + FloatingText("Dapat $itemName!", nearForage.x, nearForage.y - 24f, Color(0xFFB8F59A))
+                ),
+                shouldSave = true,
+                sfx = FarmSfx.HARVEST
+            )
         }
-        if (WorldConfig.dist(px, py, WorldConfig.barnDoorPos.first, WorldConfig.barnDoorPos.second) < 68f) {
+
+        // 1c. Pray at Mountain Summit Torii Shrine (1x/day blessing!)
+        if (WorldConfig.dist(px, py, WorldConfig.mountainSummitPos.first, WorldConfig.mountainSummitPos.second) < 96f) {
+            return if (state.lastShrineDay < state.day) {
+                val (sx, sy) = WorldConfig.mountainSummitPos
+                val blessedPlots = state.plots.map { p ->
+                    if (p.cropId.isNotEmpty()) p.copy(moisture = (p.moisture + 0.18f).coerceAtMost(0.95f), health = 1f) else p
+                }
+                val sparkles = List(12) {
+                    Particle(sx + (Random.nextFloat() - 0.5f) * 32f, sy, 22f, (Random.nextFloat() - 0.5f) * 80f, -25f, 110f, 7f, Color(0xFF7BE8FF), 1.2f, 1.2f, ParticleKind.HEART)
+                }
+                ActionOutcome(
+                    state = state.copy(
+                        energy = state.maxEnergy,
+                        lastShrineDay = state.day,
+                        plots = blessedPlots,
+                        inventory = state.inventory + ("valley_crystal" to ((state.inventory["valley_crystal"] ?: 0) + 1)),
+                        particles = state.particles + sparkles,
+                        floatingTexts = state.floatingTexts + FloatingText("Berkah Kuil! Tenaga Penuh +1 Kristal!", sx, sy - 42f, Color(0xFF8BE8FF)),
+                        statusBanner = "Doa dikabulkan di Kuil Puncak! Tenaga penuh, tanah subur & +1 Kristal Lembah!"
+                    ),
+                    shouldSave = true,
+                    sfx = FarmSfx.FESTIVAL
+                )
+            } else {
+                ActionOutcome(
+                    state = state.copy(floatingTexts = state.floatingTexts + FloatingText("Kuil tenang & damai…", px, py - 38f, Color(0xFFFFE599)))
+                )
+            }
+        }
+
+        // 2. Interactive world stations (Walkable 3D House, Barn/Coop Interior, Mine Entrance, Kitchen, Shipping, Board)
+        if (WorldConfig.dist(px, py, WorldConfig.farmhouseDoor.first, WorldConfig.farmhouseDoor.second) < 66f) {
+            houseDoorCooldown = 2.0f
+            return ActionOutcome(
+                state = state.copy(
+                    inHouseRoom = true,
+                    savedOutsideX = WorldConfig.farmhouseDoor.first,
+                    savedOutsideY = WorldConfig.farmhouseDoor.second + 22f,
+                    player = state.player.copy(x = 320f, y = 376f, vx = 0f, vy = 0f, facing = FacingDir.UP, walkPhase = 0f, stepHopZ = 0f),
+                    cameraX = 320f,
+                    cameraY = 260f
+                ),
+                sfx = FarmSfx.UI_TAP
+            )
+        }
+        if (WorldConfig.dist(px, py, WorldConfig.barnDoorPos.first, WorldConfig.barnDoorPos.second) < 68f ||
+            WorldConfig.dist(px, py, WorldConfig.chickenCoopDoorPos.first, WorldConfig.chickenCoopDoorPos.second) < 64f
+        ) {
             return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.BARN_INTERIOR), sfx = FarmSfx.ANIMAL)
+        }
+        if (WorldConfig.dist(px, py, WorldConfig.artisanStationPos.first, WorldConfig.artisanStationPos.second) < 76f) {
+            return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.ARTISAN_MAKER), sfx = FarmSfx.UI_TAP)
         }
         if (WorldConfig.dist(px, py, WorldConfig.mineEntrancePos.first, WorldConfig.mineEntrancePos.second) < 88f) {
             val floor = if (state.mineFloor.cells.isEmpty()) generateMineFloor(1) else state.mineFloor
@@ -1165,6 +1642,9 @@ class PhysicsEngine {
                         energy = (state.energy - energyCost).coerceAtLeast(0),
                         droppedItems = state.droppedItems + woodDrops,
                         particles = state.particles + chips,
+                        hitShakeTimer = 0.28f,
+                        hitShakeX = nearTree.x,
+                        hitShakeY = nearTree.y,
                         player = state.player.copy(toolSwingActive = true, toolSwingProgress = 0.01f),
                         floatingTexts = state.floatingTexts + FloatingText("+$yieldQty Kayu Lembah", nearTree.x, nearTree.y - 12f, Color(0xFFFFE599))
                     ),
@@ -1201,6 +1681,9 @@ class PhysicsEngine {
                         energy = (state.energy - energyCost).coerceAtLeast(0),
                         droppedItems = state.droppedItems + rockDrops,
                         particles = state.particles + sparks,
+                        hitShakeTimer = 0.28f,
+                        hitShakeX = nearRock.x,
+                        hitShakeY = nearRock.y,
                         player = state.player.copy(toolSwingActive = true, toolSwingProgress = 0.01f),
                         floatingTexts = state.floatingTexts + FloatingText(msg, nearRock.x, nearRock.y - 18f, Color(0xFFDCEEF8))
                     ),
@@ -1210,8 +1693,37 @@ class PhysicsEngine {
             }
         }
 
-        // 3. Animal interaction with Hand
+        // 3. Loyal Pet Dog & Animal interaction with Hand
         if (state.selectedTool == ToolType.HAND) {
+            if (WorldConfig.dist(px, py, state.dogX, state.dogY) < 62f) {
+                val newAff = if (!state.dogPettedToday) (state.dogAffection + 1).coerceAtMost(10) else state.dogAffection
+                val heartsBurst = List(4) {
+                    Particle(
+                        x = state.dogX + (Random.nextFloat() - 0.5f) * 24f,
+                        y = state.dogY - 18f,
+                        z = 16f,
+                        vx = (Random.nextFloat() - 0.5f) * 18f,
+                        vy = -24f,
+                        size = 8.5f,
+                        color = Color(0xFFFF6B8B),
+                        life = 1.05f,
+                        maxLife = 1.05f,
+                        kind = ParticleKind.HEART
+                    )
+                }
+                return ActionOutcome(
+                    state = state.copy(
+                        dogPettedToday = true,
+                        dogAffection = newAff,
+                        dogHopVz = 180f,
+                        particles = state.particles + heartsBurst,
+                        floatingTexts = state.floatingTexts + FloatingText("${state.dogName}: Guk! ♥", state.dogX, state.dogY - 36f, Color(0xFFFFD1DC)),
+                        player = state.player.copy(toolSwingActive = true, toolSwingProgress = 0.01f)
+                    ),
+                    shouldSave = true,
+                    sfx = FarmSfx.DOG_BARK
+                )
+            }
             val nearAnimal = state.animals.minByOrNull { WorldConfig.dist(px, py, it.x, it.y) }
             if (nearAnimal != null && WorldConfig.dist(px, py, nearAnimal.x, nearAnimal.y) < 68f) {
                 return interactWithAnimal(state, nearAnimal)
@@ -1275,7 +1787,7 @@ class PhysicsEngine {
             if (feedQty <= 0) {
                 return ActionOutcome(state.copy(floatingTexts = state.floatingTexts + FloatingText("Pakan habis! Beli di Pak Darma (Desa)", px, py - 42f, Color(0xFFFFB5A7))))
             }
-            val (tx, ty) = getFacingTilePoint(state.player)
+            val (tx, ty) = getFacingTilePoint(state)
             val pellets = List(3) {
                 val angle = Random.nextFloat() * (2f * PI.toFloat())
                 FeedPellet(
@@ -1301,7 +1813,7 @@ class PhysicsEngine {
         }
 
         // 6. Farm plot tool physics (Hoe, Watering Can, Seeds, Hand Harvest, Sickle)
-        val (targetX, targetY) = getFacingTilePoint(state.player)
+        val (targetX, targetY) = getFacingTilePoint(state)
         val plotCoord = WorldConfig.findPlotAt(targetX, targetY) ?: WorldConfig.findPlotAt(px, py)
         if (plotCoord != null) {
             return applyToolToPlot(state, plotCoord.first, plotCoord.second)
@@ -1620,7 +2132,11 @@ class PhysicsEngine {
                 if (plot.cropId.isNotEmpty() && plot.stage >= 4) {
                     val crop = GameCatalog.cropById[plot.cropId]
                     if (crop != null) {
-                        val bonusDrop = if (plot.health >= 0.88f && Random.nextFloat() < 0.45f) 2 else 1
+                        val bonusDrop = when {
+                            plot.fertilized -> if (Random.nextFloat() < 0.72f) 3 else 2
+                            plot.health >= 0.88f && Random.nextFloat() < 0.45f -> 2
+                            else -> 1
+                        }
                         repeat(bonusDrop) {
                             drops.add(
                                 DroppedItem(
@@ -1635,13 +2151,15 @@ class PhysicsEngine {
                                 )
                             )
                         }
-                        if (bonusDrop > 1) {
-                            floats.add(FloatingText("Panen Prima! +2 ${crop.name}", cx, cy - 32f, Color(0xFFFFE57F)))
+                        if (plot.fertilized) {
+                            floats.add(FloatingText("Panen Emas ★ +$bonusDrop ${crop.name}", cx, cy - 32f, Color(0xFFFFE57F)))
+                        } else if (bonusDrop > 1) {
+                            floats.add(FloatingText("Panen Prima! +$bonusDrop ${crop.name}", cx, cy - 32f, Color(0xFFFFE57F)))
                         }
                         updatedPlots[idx] = if (crop.regrows) {
-                            plot.copy(stage = 2, growth = 0.5f, bounceScale = 1.22f, swayVelocity = 5.5f)
+                            plot.copy(stage = 2, growth = 0.5f, fertilized = false, bounceScale = 1.22f, swayVelocity = 5.5f)
                         } else {
-                            plot.copy(cropId = "", stage = 0, growth = 0f, health = 1f, bounceScale = 1.1f)
+                            plot.copy(cropId = "", stage = 0, growth = 0f, health = 1f, fertilized = false, bounceScale = 1.1f)
                         }
                         didChange = true
                         sfx = FarmSfx.HARVEST
@@ -1673,21 +2191,54 @@ class PhysicsEngine {
                 } else if (plot.cropId.isNotEmpty() && plot.stage >= 4) {
                     val crop = GameCatalog.cropById[plot.cropId]
                     if (crop != null) {
-                        val bonusDrop = if (plot.health >= 0.88f && Random.nextFloat() < 0.45f) 2 else 1
+                        val bonusDrop = when {
+                            plot.fertilized -> if (Random.nextFloat() < 0.72f) 3 else 2
+                            plot.health >= 0.88f && Random.nextFloat() < 0.45f -> 2
+                            else -> 1
+                        }
                         repeat(bonusDrop) {
                             drops.add(DroppedItem(nextId++, crop.id, cx + (it * 8f), cy, 14f, 0f, -35f, 190f))
                         }
-                        if (bonusDrop > 1) {
-                            floats.add(FloatingText("Panen Prima! +2 ${crop.name}", cx, cy - 32f, Color(0xFFFFE57F)))
+                        if (plot.fertilized) {
+                            floats.add(FloatingText("Panen Emas ★ +$bonusDrop ${crop.name}", cx, cy - 32f, Color(0xFFFFE57F)))
+                        } else if (bonusDrop > 1) {
+                            floats.add(FloatingText("Panen Prima! +$bonusDrop ${crop.name}", cx, cy - 32f, Color(0xFFFFE57F)))
                         }
                         updatedPlots[idx] = if (crop.regrows) {
-                            plot.copy(stage = 2, growth = 0.5f, swayVelocity = 6f)
+                            plot.copy(stage = 2, growth = 0.5f, fertilized = false, swayVelocity = 6f)
                         } else {
-                            plot.copy(cropId = "", stage = 0, growth = 0f, health = 1f)
+                            plot.copy(cropId = "", stage = 0, growth = 0f, health = 1f, fertilized = false)
                         }
                         didChange = true
                         sfx = FarmSfx.HARVEST
                     }
+                }
+            }
+
+            ToolType.FERTILIZER -> {
+                val fertQty = inventory["fertilizer"] ?: 0
+                if (fertQty <= 0) {
+                    floats.add(FloatingText("Pupuk habis! Beli di Pak Bima", px, py - 42f, Color(0xFFFFB5A7)))
+                } else if (!plot.tilled) {
+                    floats.add(FloatingText("Cangkul tanah dulu!", cx, cy - 26f, Color(0xFFFFE58F)))
+                } else if (plot.fertilized) {
+                    floats.add(FloatingText("Sudah diberi pupuk!", cx, cy - 26f, Color(0xFFB8F29A)))
+                } else {
+                    inventory = if (fertQty <= 1) inventory - "fertilizer" else inventory + ("fertilizer" to (fertQty - 1))
+                    updatedPlots[idx] = plot.copy(fertilized = true, health = 1f, bounceScale = 1.15f)
+                    didChange = true
+                    sfx = FarmSfx.HARVEST
+                    repeat(8) {
+                        particles.add(
+                            Particle(
+                                cx, cy, 14f,
+                                (Random.nextFloat() - 0.5f) * 75f,
+                                (Random.nextFloat() - 0.5f) * 65f,
+                                90f, 4.8f, Color(0xFFA2E856), 0.55f, 0.55f, ParticleKind.SEED_SPECK
+                            )
+                        )
+                    }
+                    floats.add(FloatingText("Pupuk Subur! ★", cx, cy - 28f, Color(0xFFA2E856)))
                 }
             }
 
@@ -1731,14 +2282,9 @@ class PhysicsEngine {
         return MineFloorState(floor = floor.coerceIn(1, 5), cells = cells, ladderFound = false)
     }
 
-    fun advanceToNextDay(state: GameWorldUiState): GameWorldUiState {
-        val nextDay = state.day + 1
-        val seasonIdx = ((nextDay - 1) / 14) % Season.entries.size
-        val nextSeason = Season.entries[seasonIdx]
-
-        // Roll realistic weather weighted by season
+    private fun rollWeatherForSeason(season: Season): WeatherType {
         val roll = Random.nextFloat()
-        val nextWeather = when (nextSeason) {
+        return when (season) {
             Season.SEMI -> when {
                 roll < 0.45f -> WeatherType.CERAH
                 roll < 0.68f -> WeatherType.BERAWAN
@@ -1768,6 +2314,18 @@ class PhysicsEngine {
                 else -> WeatherType.BERANGIN
             }
         }
+    }
+
+    fun advanceToNextDay(state: GameWorldUiState, faintedAtMidnight: Boolean = false): GameWorldUiState {
+        val nextDay = state.day + 1
+        val seasonIdx = ((nextDay - 1) / 14) % Season.entries.size
+        val nextSeason = Season.entries[seasonIdx]
+        val tomorrowSeasonIdx = (nextDay / 14) % Season.entries.size
+        val tomorrowSeason = Season.entries[tomorrowSeasonIdx]
+
+        // Apply yesterday's TV Forecast today, and roll tomorrow's forecast accurately!
+        val nextWeather = state.tomorrowWeather
+        val nextTomorrowWeather = rollWeatherForSeason(tomorrowSeason)
         val willRain = nextWeather == WeatherType.HUJAN || nextWeather == WeatherType.BADAI
         val nextFloodLevel = when (nextWeather) {
             WeatherType.BADAI -> 0.85f
@@ -1814,7 +2372,8 @@ class PhysicsEngine {
                         val effectiveMoisture = if (irrigated || willRain) max(plot.moisture, 0.78f) else plot.moisture
                         val moistureBonus = if (effectiveMoisture >= 0.38f) 1.0f else 0.35f
                         val healthFactor = (0.6f + health * 0.45f)
-                        growth = (growth + (1f / crop.daysToGrow) * moistureBonus * healthFactor).coerceAtMost(1f)
+                        val fertBonus = if (plot.fertilized) 1.25f else 1f
+                        growth = (growth + (1f / crop.daysToGrow) * moistureBonus * healthFactor * fertBonus).coerceAtMost(1f)
                         stage = (growth * 4f).toInt().coerceIn(0, 4)
                     }
                 }
@@ -1849,37 +2408,76 @@ class PhysicsEngine {
         // Spouse loving morning breakfast gift!
         var nextInventory = state.inventory
         val spouseNpc = state.npcs.firstOrNull { it.id == state.spouseNpcId }
-        val spouseMsg = if (spouseNpc != null) {
+        val spouseMorningRaw = if (spouseNpc != null) {
             val breakfastId = if (nextDay % 2 == 0) "dish_omelet" else "dish_corn_milk"
             nextInventory = nextInventory + (breakfastId to ((nextInventory[breakfastId] ?: 0) + 1))
             val dishName = GameCatalog.items[breakfastId]?.name ?: "Sarapan"
-            " • ${spouseNpc.name} menyiapkan $dishName ♥"
+            "${spouseNpc.name} menyiapkan $dishName ♥"
         } else ""
+        val spouseMsg = if (spouseMorningRaw.isNotEmpty()) " • $spouseMorningRaw" else ""
 
-        val festNote = if (GameCatalog.isFestivalDay(nextDay)) {
-            " • HARI FESTIVAL: ${GameCatalog.festivalForSeason(nextSeason).title}!"
+        val festivalRaw = if (GameCatalog.isFestivalDay(nextDay)) {
+            "HARI FESTIVAL: ${GameCatalog.festivalForSeason(nextSeason).title}!"
         } else ""
+        val festNote = if (festivalRaw.isNotEmpty()) " • $festivalRaw" else ""
 
+        val cropsReadyCount = grownPlots.count { it.cropId.isNotEmpty() && it.stage >= 4 }
+        val productsReadyCount = updatedAnimals.count { it.hasProduct }
+        val nextEnergy = if (faintedAtMidnight) {
+            (state.maxEnergy * 0.75f).toInt().coerceAtLeast(35)
+        } else {
+            state.maxEnergy
+        }
+        val report = DailySummaryReport(
+            endedDay = state.day,
+            newDay = nextDay,
+            newSeason = nextSeason,
+            weatherToday = nextWeather,
+            tomorrowForecast = nextTomorrowWeather,
+            faintedAtMidnight = faintedAtMidnight,
+            earnedYesterday = state.todayEarned,
+            harvestedYesterday = state.todayHarvested,
+            cropsGrownCount = cropsReadyCount,
+            productsReadyCount = productsReadyCount,
+            seasonChanged = nextSeason != state.season,
+            spouseMorningNote = spouseMorningRaw,
+            festivalNote = festivalRaw
+        )
+
+        houseDoorCooldown = 2.0f
         return state.copy(
             day = nextDay,
             season = nextSeason,
             minuteOfDay = 390, // 06:30 fresh morning!
             weather = nextWeather,
+            tomorrowWeather = nextTomorrowWeather,
             riverFloodLevel = nextFloodLevel,
-            energy = state.maxEnergy,
+            energy = nextEnergy,
             inventory = nextInventory,
             plots = grownPlots,
             animals = updatedAnimals,
+            dogX = 612f,
+            dogY = 820f,
+            dogVx = 0f,
+            dogVy = 0f,
+            dogPettedToday = false,
+            todayEarned = 0,
+            todayHarvested = 0,
+            dailySummary = report,
+            forageItems = WorldConfig.createDailyForageItems(nextDay),
             mineFloor = generateMineFloor(1),
             fishing = FishingState(active = false),
-            activeOverlay = ActiveOverlay.NONE,
+            inHouseRoom = false,
+            activeOverlay = ActiveOverlay.DAILY_SUMMARY,
             player = state.player.copy(
                 x = WorldConfig.farmhouseDoor.first,
-                y = WorldConfig.farmhouseDoor.second + 18f,
+                y = WorldConfig.farmhouseDoor.second + 20f,
                 vx = 0f,
                 vy = 0f,
                 facing = FacingDir.DOWN
             ),
+            cameraX = WorldConfig.farmhouseDoor.first,
+            cameraY = WorldConfig.farmhouseDoor.second + 20f,
             floatingTexts = listOf(
                 FloatingText(
                     "Hari $nextDay • Musim ${nextSeason.label} (${nextWeather.label})",
@@ -1900,5 +2498,6 @@ class PhysicsEngine {
 data class ActionOutcome(
     val state: GameWorldUiState,
     val shouldSave: Boolean = false,
+    val shouldSleep: Boolean = false,
     val sfx: FarmSfx? = null
 )

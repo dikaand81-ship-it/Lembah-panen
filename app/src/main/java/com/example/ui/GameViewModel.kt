@@ -48,6 +48,7 @@ class GameViewModel(
             animals = WorldConfig.createInitialAnimals(),
             npcs = WorldConfig.createInitialNpcs(),
             inventory = WorldConfig.createInitialInventory(),
+            forageItems = WorldConfig.createDailyForageItems(1),
             cloudSyncStatus = CloudSyncStatus.LOADING
         )
     )
@@ -167,6 +168,7 @@ class GameViewModel(
                 season = saved.season,
                 minuteOfDay = saved.minuteOfDay,
                 weather = saved.weather,
+                tomorrowWeather = saved.tomorrowWeather,
                 riverFloodLevel = when (saved.weather) {
                     WeatherType.BADAI -> 0.72f
                     WeatherType.HUJAN -> 0.42f
@@ -178,6 +180,11 @@ class GameViewModel(
                 maxEnergy = saved.maxEnergy,
                 waterLevel = saved.waterLevel,
                 player = cur.player.copy(x = safePlayerX, y = safePlayerY),
+                dogX = (safePlayerX - 45f).coerceIn(100f, WorldConfig.WORLD_W - 100f),
+                dogY = safePlayerY,
+                dogName = saved.dogName,
+                dogAffection = saved.dogAffection,
+                dogPettedToday = saved.dogPettedToday,
                 cameraX = safePlayerX,
                 cameraY = safePlayerY,
                 inventory = saved.inventory,
@@ -186,8 +193,12 @@ class GameViewModel(
                 animals = animals,
                 npcHearts = saved.npcHearts,
                 totalEarned = saved.totalEarned,
+                todayEarned = saved.todayEarned,
+                todayHarvested = saved.todayHarvested,
                 cropsHarvested = saved.cropsHarvested,
                 dishesCooked = saved.dishesCooked,
+                itemsCrafted = saved.itemsCrafted,
+                claimedTrophyIds = saved.claimedTrophyIds,
                 houseLevel = saved.houseLevel,
                 barnLevel = saved.barnLevel,
                 ownedFurniture = saved.ownedFurniture,
@@ -195,6 +206,8 @@ class GameViewModel(
                 completedQuestIds = saved.completedQuestIds,
                 festivalWins = saved.festivalWins,
                 lastFestivalDayAttended = saved.lastFestivalDayAttended,
+                lastShrineDay = saved.lastShrineDay,
+                forageItems = WorldConfig.createDailyForageItems(saved.day),
                 spouseNpcId = saved.spouseNpcId,
                 mineFloor = physics.generateMineFloor(1),
                 cloudSyncStatus = syncStatus,
@@ -275,7 +288,17 @@ class GameViewModel(
                 val cur = _state.value
                 if (cur.loaded && cur.characterCreated) {
                     val next = physics.step(cur, dt, joyX, joyY)
+                    if (cur.inHouseRoom != next.inHouseRoom) {
+                        joyX = 0f
+                        joyY = 0f
+                        audioEngine.playSfx(FarmSfx.UI_TAP)
+                    }
                     _state.value = next
+                    if (next.minuteOfDay >= 1440 && cur.activeOverlay == ActiveOverlay.NONE && !next.fishing.active) {
+                        joyX = 0f
+                        joyY = 0f
+                        sleepNextDay(faintedAtMidnight = true)
+                    }
                 }
             }
         }
@@ -289,7 +312,9 @@ class GameViewModel(
     fun orbitCamera(deltaYaw: Float, deltaPitch: Float = 0f) {
         _state.update { cur ->
             val nextYaw = ((cur.cameraYaw + deltaYaw + Math.PI.toFloat()) % (2f * Math.PI.toFloat()) + (2f * Math.PI.toFloat())) % (2f * Math.PI.toFloat()) - Math.PI.toFloat()
-            val nextPitch = (cur.cameraPitch + deltaPitch).coerceIn(0.32f, 0.98f)
+            val minPitch = if (cur.isFirstPerson) -0.58f else 0.32f
+            val maxPitch = if (cur.isFirstPerson) 0.88f else 0.98f
+            val nextPitch = (cur.cameraPitch + deltaPitch).coerceIn(minPitch, maxPitch)
             cur.copy(cameraYaw = nextYaw, cameraPitch = nextPitch)
         }
     }
@@ -301,20 +326,28 @@ class GameViewModel(
         }
     }
 
-    fun toggleCameraPitchPreset() {
+    fun toggleFirstPersonMode() {
+        audioEngine.playSfx(FarmSfx.UI_TAP)
         _state.update { cur ->
-            // Cycle smoothly between Dramatic Low-Horizon 3D (0.38), Classic 3D Diorama (0.64), and High Tactical 3D (0.90)
-            val (nextPitch, label) = when {
-                cur.cameraPitch < 0.50f -> Pair(0.64f, "Kamera 3D Diorama")
-                cur.cameraPitch < 0.78f -> Pair(0.90f, "Kamera 3D Tinggi")
-                else -> Pair(0.38f, "Kamera 3D Sinematik Horizon")
-            }
-            cur.copy(cameraPitch = nextPitch, statusBanner = label)
+            val nextFps = !cur.isFirstPerson
+            cur.copy(
+                isFirstPerson = nextFps,
+                cameraPitch = if (nextFps) 0.16f else 0.62f,
+                statusBanner = if (nextFps) "Kamera Orang Pertama (FPS)" else "Kamera 3D Orang Ketiga"
+            )
         }
+    }
+
+    fun toggleCameraPitchPreset() {
+        toggleFirstPersonMode()
     }
 
     fun onPrimaryAction() {
         val outcome = physics.performPrimaryAction(_state.value)
+        if (outcome.shouldSleep) {
+            sleepNextDay()
+            return
+        }
         val finalState = if (outcome.state.activeOverlay == ActiveOverlay.MINE && outcome.state.mineFloor.cells.isEmpty()) {
             outcome.state.copy(mineFloor = physics.generateMineFloor(1))
         } else {
@@ -373,7 +406,32 @@ class GameViewModel(
     }
 
     fun closeOverlay() {
-        _state.update { it.copy(activeOverlay = ActiveOverlay.NONE, activeDialog = null) }
+        joyX = 0f
+        joyY = 0f
+        val wasHouse = _state.value.activeOverlay == ActiveOverlay.HOUSE_INTERIOR && !_state.value.inHouseRoom
+        if (wasHouse) {
+            physics.resetHouseDoorCooldown(1.8f)
+            audioEngine.playSfx(FarmSfx.UI_TAP)
+        }
+        _state.update { cur ->
+            val nextPlayer = if (wasHouse) {
+                cur.player.copy(
+                    x = WorldConfig.farmhouseDoor.first,
+                    y = WorldConfig.farmhouseDoor.second + 22f,
+                    vx = 0f,
+                    vy = 0f,
+                    facing = FacingDir.DOWN,
+                    walkPhase = 0f,
+                    stepHopZ = 0f
+                )
+            } else cur.player
+            cur.copy(
+                player = nextPlayer,
+                activeOverlay = ActiveOverlay.NONE,
+                activeDialog = null,
+                dailySummary = null
+            )
+        }
     }
 
     fun clearBanner() {
@@ -442,6 +500,7 @@ class GameViewModel(
                 inventory = newInv,
                 gold = (cur.gold + earned).coerceAtMost(9999999),
                 totalEarned = cur.totalEarned + earned,
+                todayEarned = cur.todayEarned + earned,
                 statusBanner = "Terjual ${count}x ${def.name} (+${earned} G)"
             )
         }
@@ -487,12 +546,14 @@ class GameViewModel(
             AnimalType.CHICKEN -> listOf("Cici", "Lulu", "Tutu", "Piko", "Nana")
             AnimalType.COW -> listOf("Bella", "Susu", "Momo", "Lola", "Karo")
             AnimalType.PIG -> listOf("Poko", "Bobi", "Mimi", "Toto", "Roro")
+            AnimalType.SHEEP -> listOf("Bulu", "Kapas", "Milo", "Dori", "Salju")
         }
         val name = customName.trim().ifBlank { defaultNames.random() }.take(18)
         val (sx, sy) = when (type) {
             AnimalType.CHICKEN -> Pair(1820f + Random.nextFloat() * 180f, 840f + Random.nextFloat() * 120f)
             AnimalType.COW -> Pair(1490f + Random.nextFloat() * 190f, 920f + Random.nextFloat() * 140f)
             AnimalType.PIG -> Pair(1530f + Random.nextFloat() * 150f, 1420f + Random.nextFloat() * 100f)
+            AnimalType.SHEEP -> Pair(1620f + Random.nextFloat() * 170f, 940f + Random.nextFloat() * 160f)
         }
         val newAnimal = LivestockState(
             animalId = "${type.name.lowercase()}_${System.currentTimeMillis() % 100000}",
@@ -656,12 +717,104 @@ class GameViewModel(
         }
     }
 
-    fun sleepNextDay() {
-        val next = physics.advanceToNextDay(_state.value)
+    fun sleepNextDay(faintedAtMidnight: Boolean = false) {
+        val next = physics.advanceToNextDay(_state.value, faintedAtMidnight)
         _state.value = next
         audioEngine.updateAmbience(next.season, next.weather)
         audioEngine.playSfx(if (GameCatalog.isFestivalDay(next.day)) FarmSfx.FESTIVAL else FarmSfx.HEART)
         saveNowToCloud()
+    }
+
+    fun craftArtisanItem(recipe: ArtisanRecipeDef) {
+        val cur = _state.value
+        val owned = cur.inventory[recipe.inputItemId] ?: 0
+        val inName = GameCatalog.items[recipe.inputItemId]?.name ?: recipe.inputItemId
+        val outName = GameCatalog.items[recipe.outputItemId]?.name ?: recipe.outputItemId
+        if (owned < recipe.inputQty) {
+            _state.update { it.copy(statusBanner = "Butuh ${recipe.inputQty}x $inName untuk memproses $outName!") }
+            return
+        }
+        val nextInv = cur.inventory.toMutableMap()
+        val rem = owned - recipe.inputQty
+        if (rem <= 0) nextInv.remove(recipe.inputItemId) else nextInv[recipe.inputItemId] = rem
+        nextInv[recipe.outputItemId] = (nextInv[recipe.outputItemId] ?: 0) + 1
+        audioEngine.playSfx(FarmSfx.CRAFT)
+        val (ax, ay) = WorldConfig.artisanStationPos
+        val sparkle = List(10) {
+            Particle(
+                x = ax + (Random.nextFloat() - 0.5f) * 24f,
+                y = ay - 10f,
+                z = 12f,
+                vx = (Random.nextFloat() - 0.5f) * 40f,
+                vy = -25f - Random.nextFloat() * 24f,
+                vz = 40f,
+                size = 5.5f,
+                color = Color(0xFFFFE082),
+                life = 1.2f,
+                maxLife = 1.2f,
+                kind = ParticleKind.SLASH_SPARK
+            )
+        }
+        _state.update {
+            it.copy(
+                inventory = nextInv,
+                itemsCrafted = it.itemsCrafted + 1,
+                particles = it.particles + sparkle,
+                statusBanner = "Berhasil mengolah $outName! Masuk ke tas."
+            )
+        }
+        scheduleCloudSave()
+    }
+
+    fun claimTrophy(trophy: TrophyDef) {
+        val cur = _state.value
+        if (trophy.id in cur.claimedTrophyIds) return
+        if (!isTrophyUnlocked(trophy.id, cur)) {
+            _state.update { it.copy(statusBanner = "Syarat piala \"${trophy.title}\" belum terpenuhi.") }
+            return
+        }
+        val nextInv = cur.inventory.toMutableMap()
+        if (trophy.rewardItemId.isNotEmpty() && trophy.rewardItemQty > 0) {
+            nextInv[trophy.rewardItemId] = (nextInv[trophy.rewardItemId] ?: 0) + trophy.rewardItemQty
+        }
+        audioEngine.playSfx(FarmSfx.FESTIVAL)
+        _state.update {
+            it.copy(
+                gold = (it.gold + trophy.rewardGold).coerceAtMost(9999999),
+                totalEarned = it.totalEarned + trophy.rewardGold,
+                todayEarned = it.todayEarned + trophy.rewardGold,
+                inventory = nextInv,
+                claimedTrophyIds = it.claimedTrophyIds + trophy.id,
+                statusBanner = "Piala \"${trophy.title}\" diklaim! Hadiah +${trophy.rewardGold} G!"
+            )
+        }
+        scheduleCloudSave()
+    }
+
+    fun fastTravelTo(x: Float, y: Float, label: String) {
+        joyX = 0f
+        joyY = 0f
+        audioEngine.playSfx(FarmSfx.UI_TAP)
+        val safeX = x.coerceIn(100f, WorldConfig.WORLD_W - 100f)
+        val safeY = y.coerceIn(WorldConfig.MOUNTAIN_MIN_Y + 12f, WorldConfig.WORLD_H - 100f)
+        val dogTargetX = (safeX - 42f).coerceIn(100f, WorldConfig.WORLD_W - 100f)
+        val dogTargetY = (safeY + 18f).coerceIn(WorldConfig.MOUNTAIN_MIN_Y + 12f, WorldConfig.WORLD_H - 100f)
+        _state.update { cur ->
+            cur.copy(
+                inHouseRoom = false,
+                activeOverlay = ActiveOverlay.NONE,
+                activeDialog = null,
+                fishing = FishingState(active = false),
+                player = cur.player.copy(x = safeX, y = safeY, vx = 0f, vy = 0f, facing = FacingDir.DOWN),
+                dogX = dogTargetX,
+                dogY = dogTargetY,
+                dogVx = 0f,
+                dogVy = 0f,
+                cameraX = safeX,
+                cameraY = safeY,
+                statusBanner = "Berpindah ke $label"
+            )
+        }
     }
 
     // ==================== 5-PILLAR EXPANSION ACTIONS ====================
@@ -947,7 +1100,7 @@ class GameViewModel(
             basicQty > 0 -> 1
             else -> 0
         }
-        val (tx, ty) = physics.getFacingTilePoint(cur.player)
+        val (tx, ty) = physics.getFacingTilePoint(cur)
         val coord = WorldConfig.findPlotAt(tx, ty) ?: WorldConfig.findPlotAt(cur.player.x, cur.player.y)
         if (coord == null) {
             _state.update { it.copy(statusBanner = "Berdiri di atas petak kebun untuk memasang Sprinkler!") }
@@ -1031,6 +1184,7 @@ class GameViewModel(
             it.copy(
                 gold = (it.gold + quest.rewardGold).coerceAtMost(9999999),
                 totalEarned = it.totalEarned + quest.rewardGold,
+                todayEarned = it.todayEarned + quest.rewardGold,
                 inventory = nextInv,
                 npcHearts = it.npcHearts + (quest.npcId to nextHearts),
                 completedQuestIds = (it.completedQuestIds + quest.id).takeLast(60),
@@ -1069,6 +1223,7 @@ class GameViewModel(
             it.copy(
                 gold = (it.gold + fest.prizeGold).coerceAtMost(9999999),
                 totalEarned = it.totalEarned + fest.prizeGold,
+                todayEarned = it.todayEarned + fest.prizeGold,
                 energy = it.maxEnergy,
                 inventory = nextInv,
                 npcHearts = it.npcHearts + boostedHearts,
@@ -1147,6 +1302,7 @@ class GameViewModel(
                     it.copy(
                         gold = it.gold + 35,
                         totalEarned = it.totalEarned + 35,
+                        todayEarned = it.todayEarned + 35,
                         statusBanner = "Berhasil menyiram kebun ${friend.farmerName}! Bonus persahabatan +35 G 💧"
                     )
                 }
@@ -1179,6 +1335,8 @@ class GameViewModel(
                     cur.copy(
                         inventory = nextInv,
                         gold = cur.gold + 25,
+                        totalEarned = cur.totalEarned + 25,
+                        todayEarned = cur.todayEarned + 25,
                         statusBanner = "Mengirim 1x $itemName ke ${friend.farmerName}! (+25 G persahabatan)"
                     )
                 }

@@ -76,12 +76,57 @@ fun GameCanvasView(
         val m = state.minuteOfDay
         val isEvening = m >= 1045
 
-        // Compute true 3D elevation at camera target so camera smoothly climbs hills & arched bridges!
-        val targetGroundY = ValleyHeightfield.heightAt(state.cameraX, state.cameraY, state.weather, state.riverFloodLevel)
-        val camDist = (640f / state.cameraZoom.coerceIn(0.68f, 1.48f))
+        if (state.inHouseRoom) {
+            // Walkable True-3D Farmhouse Interior Room (FPS eye-level or 3D cutaway!)
+            val camDist = if (state.isFirstPerson) 0f else (430f / state.cameraZoom.coerceIn(0.68f, 1.48f))
+            val eyeTarget = if (state.isFirstPerson) {
+                val bob = state.player.stepHopZ * 0.42f
+                Vec3(state.player.x, 47f + bob, state.player.y)
+            } else {
+                Vec3(state.cameraX, 26f, state.cameraY)
+            }
+            val camera = Camera3D(
+                target = eyeTarget,
+                yawRad = state.cameraYaw,
+                pitchRad = state.cameraPitch,
+                distance = camDist,
+                screenW = size.width,
+                screenH = size.height
+            )
+            HouseRoom3DBuilder.drawHouseBackdrop(this, state)
+
+            val isNight = m >= 1100 || m < 350
+            val scene = Scene3DCollector(
+                camera = camera,
+                sunDir = Vec3(0.40f, 0.86f, 0.34f).normalized(),
+                ambientSky = if (isNight) Color(0xFF9C846E) else Color(0xFFFFD8A8),
+                fogColor = if (isNight) Color(0xFF261E2B) else Color(0xFF3E291B),
+                isEvening = isEvening,
+                sunTint = if (isNight) Color(0xFFFFC97A) else Color(0xFFFFF1CE),
+                groundBounce = Color(0xFF8C5A34)
+            )
+            HouseRoom3DBuilder.addHouseRoom3D(
+                scene = scene,
+                state = state,
+                labelPaint = labelPaint,
+                floatPaint = floatPaint
+            )
+            scene.flushTo(this)
+            if (state.isFirstPerson) {
+                FirstPersonViewmodelRenderer.drawFirstPersonHandsAndTool(this, state)
+            }
+            return@Canvas
+        }
+
+        // Compute true 3D elevation at eye/target so camera smoothly climbs hills & arched bridges!
+        val focusX = if (state.isFirstPerson) state.player.x else state.cameraX
+        val focusY = if (state.isFirstPerson) state.player.y else state.cameraY
+        val targetGroundY = ValleyHeightfield.heightAt(focusX, focusY, state.weather, state.riverFloodLevel)
+        val camDist = if (state.isFirstPerson) 0f else (640f / state.cameraZoom.coerceIn(0.68f, 1.48f))
+        val eyeHeight = if (state.isFirstPerson) 48f + state.player.stepHopZ * 0.45f else 26f
 
         val camera = Camera3D(
-            target = Vec3(state.cameraX, targetGroundY + 26f, state.cameraY),
+            target = Vec3(focusX, targetGroundY + eyeHeight, focusY),
             yawRad = state.cameraYaw,
             pitchRad = state.cameraPitch,
             distance = camDist,
@@ -99,6 +144,7 @@ fun GameCanvasView(
             state.weather == WeatherType.HUJAN -> Color(0xFF8AA8BC)
             m >= 1120 -> Color(0xFF3A5288)
             m >= 970 -> Color(0xFFFFA566)
+            m < 450 -> Color(0xFFFFC7A0)
             else -> Color(0xFF8FD6FF)
         }
         val fogColor = when {
@@ -106,7 +152,22 @@ fun GameCanvasView(
             state.weather == WeatherType.HUJAN -> Color(0xFF9EB5C4)
             m >= 1120 -> Color(0xFF2E3F66)
             m >= 970 -> Color(0xFFF2B679)
+            m < 450 -> Color(0xFFF5C99E)
             else -> Color(0xFFCDEBF7)
+        }
+        val sunTint = when {
+            state.weather == WeatherType.BADAI -> Color(0xFFB5C7D9)
+            state.weather == WeatherType.HUJAN -> Color(0xFFCDE0EB)
+            m >= 1120 -> Color(0xFF9AB8FF)
+            m >= 970 -> Color(0xFFFFB266)
+            m < 450 -> Color(0xFFFFD8AC)
+            else -> Color(0xFFFFF5DC)
+        }
+        val groundBounce = when {
+            state.season == Season.DINGIN -> Color(0xFFA8C2D6)
+            state.season == Season.GUGUR -> Color(0xFF8C7D3D)
+            m >= 1120 -> Color(0xFF233647)
+            else -> Color(0xFF4D7339)
         }
 
         val scene = Scene3DCollector(
@@ -114,7 +175,9 @@ fun GameCanvasView(
             sunDir = sunDir,
             ambientSky = ambientSky,
             fogColor = fogColor,
-            isEvening = isEvening
+            isEvening = isEvening,
+            sunTint = sunTint,
+            groundBounce = groundBounce
         )
 
         // 3. 3D Heightfield Terrain Mesh, Sunken River Canyon, Translucent 3D Water & Pond Lilies
@@ -143,5 +206,10 @@ fun GameCanvasView(
 
         // 9. Screen-space Weather Rain/Storm Streaks, Lightning Flash, Sunbeams & Night Fireflies
         drawAtmosphereAndWeatherOverlay(state)
+
+        // 10. Foreground First-Person Hands & Equipped Tool Viewmodel
+        if (state.isFirstPerson) {
+            FirstPersonViewmodelRenderer.drawFirstPersonHandsAndTool(this, state)
+        }
     }
 }

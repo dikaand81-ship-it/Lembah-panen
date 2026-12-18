@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Lembah Panen</string>
     <string name="sign_in_google">Masuk dengan Google</string>
-    <string name="subtitle_auth">Hidup damai di desa, bertani, beternak, dan simpan progresmu di cloud.</string>
+    <string name="subtitle_auth">Hamparan ladang, ternak, dan pagi yang tenang di lembah.</string>
     <string name="cloud_saved">Tersimpan di Cloud</string>
     <string name="cloud_saving">Menyimpan…</string>
     <string name="cloud_error">Gagal sinkron cloud</string>
@@ -12,8 +12,8 @@
     <string name="kitchen_title">Dapur Lembah</string>
     <string name="village_board_title">Papan Petani Desa</string>
     <string name="sign_out">Keluar Akun</string>
-    <string name="play_offline">Main Offline</string>
-    <string name="continue_offline">Lanjutkan Offline</string>
+    <string name="play_offline">Mulai Bertani</string>
+    <string name="continue_offline">Lanjutkan Kebun</string>
     <string name="offline_mode_label">Mode Offline (Lokal)</string>
     <string name="save_local">Simpan Lokal</string>
 </resources>

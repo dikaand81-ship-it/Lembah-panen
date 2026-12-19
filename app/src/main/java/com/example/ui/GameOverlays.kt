@@ -2,6 +2,7 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,9 +23,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.*
 import com.example.render.CharacterAndAnimalRenderer.drawHarvestMoonCharacter
 import com.example.ui.theme.*
@@ -317,7 +321,7 @@ fun ShopOverlay(
                             )
                         }
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "${shopkeeperNpc.name} — ${shopkeeperNpc.role}",
                             style = MaterialTheme.typography.titleSmall,
@@ -330,6 +334,19 @@ fun ShopOverlay(
                                 "\"Ayam, sapi perah, babi truffle, & domba wol sehat siap menghuni kandangmu!\"",
                             style = MaterialTheme.typography.bodySmall,
                             color = MutedInk
+                        )
+                    }
+                    val bannerBmp = rememberSampledDrawableBitmap(R.drawable.img_valley_market_banner, reqWidth = 256, reqHeight = 160)
+                    if (bannerBmp != null) {
+                        Image(
+                            bitmap = bannerBmp,
+                            contentDescription = "Ilustrasi Pasar Lembah Panen",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .width(84.dp)
+                                .height(52.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, WarmTimber, RoundedCornerShape(10.dp))
                         )
                     }
                 }
@@ -1029,6 +1046,7 @@ fun MenuOverlay(
     incomingVisitsCount: Int,
     onToggleCamera: () -> Unit,
     onToggleAudio: () -> Unit,
+    onCycleGraphicsQuality: () -> Unit = {},
     onSaveNow: () -> Unit,
     onSleepNextDay: () -> Unit,
     onOpenOverlay: (ActiveOverlay) -> Unit,
@@ -1069,6 +1087,16 @@ fun MenuOverlay(
                         accent = WarmTimber,
                         tag = "hud_audio_toggle_button",
                         onClick = onToggleAudio
+                    )
+                }
+                item {
+                    MenuActionTile(
+                        icon = Icons.Rounded.Speed,
+                        title = "Grafis: ${state.graphicsQuality.label}",
+                        subtitle = state.graphicsQuality.subtitle,
+                        accent = if (state.graphicsQuality == GraphicsQuality.LOW_RAM) MeadowGreen else WarmTimber,
+                        tag = "menu_graphics_quality_button",
+                        onClick = onCycleGraphicsQuality
                     )
                 }
                 item {

@@ -1,11 +1,13 @@
 package com.example.render3d
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import com.example.data.GraphicsQuality
 import com.example.data.WeatherType
 import com.example.engine.WorldConfig
 import kotlin.math.*
@@ -65,6 +67,7 @@ class Camera3D(
     val focalLength: Float = if (isFirstPerson) screenH * 1.02f else screenH * 1.18f
     private val centerX: Float = screenW * 0.5f
     private val centerY: Float = if (isFirstPerson) screenH * 0.50f else screenH * 0.54f
+    private val horizCamber: Float = ((screenW / (2f * focalLength.coerceAtLeast(1f))) + 0.65f).coerceAtLeast(0.95f)
 
     // World-space camera eye position (useful for backface culling & specular reflections)
     val eyePos: Vec3 = Vec3(
@@ -76,6 +79,26 @@ class Camera3D(
     // Camera forward horizontal vector on XZ plane (used to align joystick movement & aiming with camera yaw!)
     fun forwardXZ(): Pair<Float, Float> = Pair(-sinYaw, -cosYaw)
     fun rightXZ(): Pair<Float, Float> = Pair(cosYaw, -sinYaw)
+
+    /**
+     * Zero-allocation squared-distance + horizontal camera frustum pre-cull on XZ plane.
+     * Always keeps items within radiusMargin of target to prevent near-camera popping or tile holes.
+     */
+    fun isVisibleXZ(wx: Float, wz: Float, maxDistFromTarget: Float, radiusMargin: Float = 160f): Boolean {
+        val tdx = wx - target.x
+        val tdz = wz - target.z
+        val tDistSq = tdx * tdx + tdz * tdz
+        if (tDistSq <= radiusMargin * radiusMargin) return true
+        val lim = maxDistFromTarget + radiusMargin
+        if (tDistSq > lim * lim) return false
+        val edx = wx - eyePos.x
+        val edz = wz - eyePos.z
+        val fwdDot = edx * (-sinYaw) + edz * (-cosYaw)
+        if (fwdDot < -radiusMargin) return false
+        val rightDot = edx * cosYaw - edz * sinYaw
+        val maxSide = fwdDot.coerceAtLeast(0f) * horizCamber + radiusMargin
+        return abs(rightDot) <= maxSide
+    }
 
     fun toCameraSpace(wx: Float, wy: Float, wz: Float): Vec3 {
         val dx = wx - target.x
@@ -90,6 +113,28 @@ class Camera3D(
         val camY = dy * cosPitch - rz * sinPitch
         val camZ = distance - (dy * sinPitch + rz * cosPitch)
         return Vec3(rx, camY, camZ)
+    }
+
+    fun camX(dx: Float, dz: Float): Float = dx * cosYaw - dz * sinYaw
+
+    fun camYFromLocal(dx: Float, dy: Float, dz: Float): Float {
+        val rz = dx * sinYaw + dz * cosYaw
+        return dy * cosPitch - rz * sinPitch
+    }
+
+    fun camZFromLocal(dx: Float, dy: Float, dz: Float): Float {
+        val rz = dx * sinYaw + dz * cosYaw
+        return distance - (dy * sinPitch + rz * cosPitch)
+    }
+
+    fun screenX(cx: Float, cz: Float): Float {
+        val safeZ = if (cz >= nearClip) cz else nearClip
+        return centerX + cx * (focalLength / safeZ)
+    }
+
+    fun screenY(cy: Float, cz: Float): Float {
+        val safeZ = if (cz >= nearClip) cz else nearClip
+        return centerY - cy * (focalLength / safeZ)
     }
 
     fun projectCameraSpace(camPt: Vec3): ProjectedPoint {
@@ -108,9 +153,21 @@ class Camera3D(
      * Returns null if point is behind the near clip plane.
      */
     fun project(wx: Float, wy: Float, wz: Float): ProjectedPoint? {
-        val c = toCameraSpace(wx, wy, wz)
-        if (c.z < nearClip) return null
-        return projectCameraSpace(c)
+        val dx = wx - target.x
+        val dy = wy - target.y
+        val dz = wz - target.z
+        val rx = dx * cosYaw - dz * sinYaw
+        val rz = dx * sinYaw + dz * cosYaw
+        val camZ = distance - (dy * sinPitch + rz * cosPitch)
+        if (camZ < nearClip) return null
+        val camY = dy * cosPitch - rz * sinPitch
+        val persp = focalLength / camZ
+        return ProjectedPoint(
+            sx = centerX + rx * persp,
+            sy = centerY - camY * persp,
+            depth = camZ,
+            perspScale = persp
+        )
     }
 
     fun project(v: Vec3): ProjectedPoint? = project(v.x, v.y, v.z)
@@ -259,10 +316,20 @@ object ValleyHeightfield {
 sealed class Scene3DItem(val depth: Float) {
     class Poly(
         depth: Float,
-        val pts: List<Offset>,
+        val ptCount: Int,
+        val x0: Float,
+        val y0: Float,
+        val x1: Float,
+        val y1: Float,
+        val x2: Float,
+        val y2: Float,
+        val x3: Float = 0f,
+        val y3: Float = 0f,
+        val extraXY: FloatArray? = null,
         val fillColor: Color,
         val strokeColor: Color? = null,
-        val strokeWidth: Float = 1.1f
+        val strokeWidth: Float = 0.95f,
+        val highlightColor: Color? = null
     ) : Scene3DItem(depth)
 
     class CustomDraw(
@@ -273,7 +340,7 @@ sealed class Scene3DItem(val depth: Float) {
 
 /**
  * Collects 3D meshes with automatic backface culling, Lambertian + hemispheric 3D lighting,
- * and distance atmospheric blending, then flushes back-to-front!
+ * adaptive LOD & distance atmospheric blending, then flushes back-to-front!
  */
 class Scene3DCollector(
     val camera: Camera3D,
@@ -282,15 +349,45 @@ class Scene3DCollector(
     val fogColor: Color,
     val isEvening: Boolean,
     val sunTint: Color = Color(0xFFFFF2D6),
-    val groundBounce: Color = Color(0xFF4F6B38)
+    val groundBounce: Color = Color(0xFF4F6B38),
+    val quality: GraphicsQuality = GraphicsQuality.BALANCED
 ) {
-    val items = ArrayList<Scene3DItem>(2600)
+    val isLowRam: Boolean = quality == GraphicsQuality.LOW_RAM
+    val items = ArrayList<Scene3DItem>(if (isLowRam) 1100 else 2000)
     private val pathScratch = Path()
+    private val defaultStroke = Stroke(width = 0.95f)
+    private val clipBufX = FloatArray(8)
+    private val clipBufY = FloatArray(8)
+    private val clipBufZ = FloatArray(8)
+    private val clipScrX = FloatArray(8)
+    private val clipScrY = FloatArray(8)
 
-    private fun shadeColor(
+    fun lodSegs(base: Int): Int = when (quality) {
+        GraphicsQuality.LOW_RAM -> (base * 2 / 3).coerceAtLeast(5)
+        GraphicsQuality.BALANCED -> (base * 4 / 5).coerceAtLeast(6)
+        GraphicsQuality.HIGH -> base
+    }
+
+    fun lodRings(base: Int): Int = when (quality) {
+        GraphicsQuality.LOW_RAM -> base.coerceAtMost(2)
+        GraphicsQuality.BALANCED -> base.coerceAtMost(3)
+        GraphicsQuality.HIGH -> base
+    }
+
+    fun lodLatBands(base: Int): Int = when (quality) {
+        GraphicsQuality.LOW_RAM -> base.coerceAtMost(3)
+        GraphicsQuality.BALANCED -> base.coerceAtMost(4)
+        GraphicsQuality.HIGH -> base
+    }
+
+    private fun shadeColorScalar(
         base: Color,
-        normal: Vec3,
-        facePos: Vec3,
+        nx: Float,
+        ny: Float,
+        nz: Float,
+        fx: Float,
+        fy: Float,
+        fz: Float,
         depth: Float,
         unlit: Boolean = false,
         specular: Float = 0f
@@ -298,40 +395,55 @@ class Scene3DCollector(
         var lit = if (unlit) {
             base
         } else {
-            val ndl = normal.dot(sunDir).coerceIn(0f, 1f)
-            val backWrap = ((-normal.dot(sunDir)).coerceIn(0f, 1f)) * 0.14f
-            val skyHemi = (normal.y * 0.5f + 0.5f).coerceIn(0f, 1f)
-            val earthBounce = (-normal.y).coerceIn(0f, 1f)
+            val sunDot = nx * sunDir.x + ny * sunDir.y + nz * sunDir.z
+            val ndl = sunDot.coerceIn(0f, 1f)
+            val halfLambert = (sunDot * 0.5f + 0.5f).coerceIn(0f, 1f)
+            val backWrap = ((-sunDot).coerceIn(0f, 1f)) * 0.12f
+            val skyHemi = (ny * 0.5f + 0.5f).coerceIn(0f, 1f)
+            val earthBounce = (-ny).coerceIn(0f, 1f)
 
-            val viewDir = (camera.eyePos - facePos).normalized()
-            val ndv = abs(normal.dot(viewDir)).coerceIn(0f, 1f)
-            val fresnel = (1f - ndv).pow(2.4f) * (0.28f + 0.72f * ((normal.y + 0.35f).coerceIn(0f, 1f)))
-            val rimStrength = fresnel * (if (isEvening) 0.19f else 0.15f)
+            val vx = camera.eyePos.x - fx
+            val vy = camera.eyePos.y - fy
+            val vz = camera.eyePos.z - fz
+            val vLen = sqrt(vx * vx + vy * vy + vz * vz).coerceAtLeast(1e-4f)
+            val invV = 1f / vLen
+            val vdx = vx * invV
+            val vdy = vy * invV
+            val vdz = vz * invV
+            val ndv = abs(nx * vdx + ny * vdy + nz * vdz).coerceIn(0f, 1f)
+            val fresnelBase = 1f - ndv
+            val fresnel = fresnelBase * fresnelBase * (0.30f + 0.70f * ((ny + 0.35f).coerceIn(0f, 1f)))
+            val rimStrength = fresnel * (if (isEvening) 0.22f else 0.17f)
 
             val specBoost = if (specular > 0.01f) {
-                val halfVec = (sunDir + viewDir).normalized()
-                normal.dot(halfVec).coerceIn(0f, 1f).pow(16f) * specular
+                val hx = sunDir.x + vdx
+                val hy = sunDir.y + vdy
+                val hz = sunDir.z + vdz
+                val hLen = sqrt(hx * hx + hy * hy + hz * hz).coerceAtLeast(1e-4f)
+                val ndh = ((nx * hx + ny * hy + nz * hz) / hLen).coerceIn(0f, 1f)
+                ndh.pow(if (isLowRam) 12f else 20f) * specular
             } else 0f
 
-            val sunWeight = 0.44f + ndl * 0.56f + backWrap
-            val r = (base.red * (sunWeight * (0.86f + sunTint.red * 0.18f)) +
-                ambientSky.red * skyHemi * 0.15f +
-                groundBounce.red * earthBounce * 0.11f +
-                sunTint.red * (rimStrength + specBoost)).coerceIn(0f, 1f)
-            val g = (base.green * (sunWeight * (0.86f + sunTint.green * 0.18f)) +
-                ambientSky.green * skyHemi * 0.15f +
-                groundBounce.green * earthBounce * 0.11f +
-                sunTint.green * (rimStrength + specBoost)).coerceIn(0f, 1f)
-            val b = (base.blue * (sunWeight * (0.86f + sunTint.blue * 0.18f)) +
-                ambientSky.blue * skyHemi * 0.17f +
+            val skyReflect = if (specular > 0.32f) fresnel * (specular * 0.42f).coerceAtMost(0.42f) else 0f
+            val sunWeight = 0.36f + ndl * 0.54f + halfLambert * 0.12f + backWrap
+            val sunBoost = rimStrength + specBoost
+            val r = (base.red * (sunWeight * (0.85f + sunTint.red * 0.20f)) +
+                ambientSky.red * (skyHemi * 0.16f + skyReflect) +
+                groundBounce.red * earthBounce * 0.12f +
+                sunTint.red * sunBoost).coerceIn(0f, 1f)
+            val g = (base.green * (sunWeight * (0.85f + sunTint.green * 0.20f)) +
+                ambientSky.green * (skyHemi * 0.16f + skyReflect) +
+                groundBounce.green * earthBounce * 0.12f +
+                sunTint.green * sunBoost).coerceIn(0f, 1f)
+            val b = (base.blue * (sunWeight * (0.85f + sunTint.blue * 0.20f)) +
+                ambientSky.blue * (skyHemi * 0.19f + skyReflect * 1.1f) +
                 groundBounce.blue * earthBounce * 0.10f +
-                sunTint.blue * (rimStrength + specBoost)).coerceIn(0f, 1f)
+                sunTint.blue * sunBoost).coerceIn(0f, 1f)
             Color(r, g, b, base.alpha)
         }
-        // Smooth exponential 3D atmospheric aerial perspective haze on distant peaks & horizon!
-        val distPastNear = (depth - 1220f).coerceAtLeast(0f)
+        val distPastNear = (depth - 1100f).coerceAtLeast(0f)
         if (distPastNear > 1f) {
-            val fogFactor = (1f - exp(-distPastNear / 2550f)).coerceIn(0f, 0.58f)
+            val fogFactor = (1f - exp(-distPastNear / 2200f)).coerceIn(0f, 0.66f)
             if (fogFactor > 0.01f) {
                 lit = lerp(lit, fogColor.copy(alpha = lit.alpha), fogFactor)
             }
@@ -339,59 +451,86 @@ class Scene3DCollector(
         return lit
     }
 
-    private fun clipNearPlaneAndProject(camVerts: List<Vec3>): Pair<List<Offset>, Float>? {
+    private fun clipAndEmitPoly(
+        n: Int,
+        inCx: FloatArray,
+        inCy: FloatArray,
+        inCz: FloatArray,
+        fillColor: Color,
+        strokeColor: Color?,
+        highlightColor: Color?,
+        depthBias: Float
+    ) {
         val near = camera.nearClip
-        var anyIn = false
-        var allIn = true
-        for (v in camVerts) {
-            if (v.z >= near) anyIn = true else allIn = false
-        }
-        if (!anyIn) return null
-
-        val clipped: List<Vec3> = if (allIn) {
-            camVerts
-        } else {
-            val out = ArrayList<Vec3>(camVerts.size + 2)
-            val n = camVerts.size
-            for (i in 0 until n) {
-                val cur = camVerts[i]
-                val next = camVerts[(i + 1) % n]
-                val curIn = cur.z >= near
-                val nextIn = next.z >= near
-                if (curIn) out.add(cur)
-                if (curIn != nextIn) {
-                    val t = ((near - cur.z) / (next.z - cur.z)).coerceIn(0f, 1f)
-                    out.add(
-                        Vec3(
-                            cur.x + (next.x - cur.x) * t,
-                            cur.y + (next.y - cur.y) * t,
-                            near
-                        )
-                    )
-                }
+        var outCount = 0
+        for (i in 0 until n) {
+            val ni = (i + 1) % n
+            val cz0 = inCz[i]
+            val cz1 = inCz[ni]
+            val curIn = cz0 >= near
+            val nextIn = cz1 >= near
+            if (curIn) {
+                clipBufX[outCount] = inCx[i]
+                clipBufY[outCount] = inCy[i]
+                clipBufZ[outCount] = cz0
+                outCount++
             }
-            out
+            if (curIn != nextIn) {
+                val t = ((near - cz0) / (cz1 - cz0)).coerceIn(0f, 1f)
+                clipBufX[outCount] = inCx[i] + (inCx[ni] - inCx[i]) * t
+                clipBufY[outCount] = inCy[i] + (inCy[ni] - inCy[i]) * t
+                clipBufZ[outCount] = near
+                outCount++
+            }
         }
-        if (clipped.size < 3) return null
+        if (outCount < 3) return
 
         var minX = Float.POSITIVE_INFINITY
         var maxX = Float.NEGATIVE_INFINITY
         var minY = Float.POSITIVE_INFINITY
         var maxY = Float.NEGATIVE_INFINITY
         var sumDepth = 0f
-        val pts = ArrayList<Offset>(clipped.size)
-        for (cv in clipped) {
-            val pp = camera.projectCameraSpace(cv)
-            if (pp.sx < minX) minX = pp.sx
-            if (pp.sx > maxX) maxX = pp.sx
-            if (pp.sy < minY) minY = pp.sy
-            if (pp.sy > maxY) maxY = pp.sy
-            sumDepth += pp.depth
-            pts.add(Offset(pp.sx, pp.sy))
+        val focal = camera.focalLength
+        val hw = camera.screenW * 0.5f
+        val hh = if (camera.isFirstPerson) camera.screenH * 0.50f else camera.screenH * 0.54f
+        for (i in 0 until outCount) {
+            val z = clipBufZ[i].coerceAtLeast(near)
+            val p = focal / z
+            val sx = hw + clipBufX[i] * p
+            val sy = hh - clipBufY[i] * p
+            clipScrX[i] = sx
+            clipScrY[i] = sy
+            if (sx < minX) minX = sx
+            if (sx > maxX) maxX = sx
+            if (sy < minY) minY = sy
+            if (sy > maxY) maxY = sy
+            sumDepth += z
         }
-        if (maxX < -80f || minX > camera.screenW + 80f || maxY < -80f || minY > camera.screenH + 80f) return null
-        return Pair(pts, sumDepth / clipped.size)
+        if (maxX < -80f || minX > camera.screenW + 80f || maxY < -80f || minY > camera.screenH + 80f) return
+        val avgDepth = sumDepth / outCount + depthBias
+        val extra = if (outCount > 4) {
+            FloatArray(outCount * 2) { idx -> if (idx % 2 == 0) clipScrX[idx / 2] else clipScrY[idx / 2] }
+        } else null
+        items.add(
+            Scene3DItem.Poly(
+                depth = avgDepth,
+                ptCount = outCount,
+                x0 = clipScrX[0], y0 = clipScrY[0],
+                x1 = clipScrX[1], y1 = clipScrY[1],
+                x2 = clipScrX[2], y2 = clipScrY[2],
+                x3 = if (outCount >= 4) clipScrX[3] else 0f,
+                y3 = if (outCount >= 4) clipScrY[3] else 0f,
+                extraXY = extra,
+                fillColor = fillColor,
+                strokeColor = if (isLowRam) null else strokeColor,
+                highlightColor = highlightColor
+            )
+        )
     }
+
+    private val tmpCx = FloatArray(4)
+    private val tmpCy = FloatArray(4)
+    private val tmpCz = FloatArray(4)
 
     fun addQuad(
         v0: Vec3,
@@ -405,54 +544,93 @@ class Scene3DCollector(
         depthBias: Float = 0f,
         specular: Float = 0f
     ) {
-        val e1 = v1 - v0
-        val e2 = v2 - v0
-        val normal = e1.cross(e2).normalized()
+        val e1x = v1.x - v0.x; val e1y = v1.y - v0.y; val e1z = v1.z - v0.z
+        val e2x = v2.x - v0.x; val e2y = v2.y - v0.y; val e2z = v2.z - v0.z
+        var nx = e1y * e2z - e1z * e2y
+        var ny = e1z * e2x - e1x * e2z
+        var nz = e1x * e2y - e1y * e2x
+        val nLen = sqrt(nx * nx + ny * ny + nz * nz)
+        if (nLen > 1e-5f) {
+            val invN = 1f / nLen
+            nx *= invN; ny *= invN; nz *= invN
+        } else {
+            nx = 0f; ny = 1f; nz = 0f
+        }
 
         if (!doubleSided) {
-            val toEye = camera.eyePos - v0
-            if (normal.dot(toEye) <= 0f) return
+            val dotEye = nx * (camera.eyePos.x - v0.x) + ny * (camera.eyePos.y - v0.y) + nz * (camera.eyePos.z - v0.z)
+            if (dotEye <= 0f) return
         }
 
-        val c0 = camera.toCameraSpace(v0.x, v0.y, v0.z)
-        val c1 = camera.toCameraSpace(v1.x, v1.y, v1.z)
-        val c2 = camera.toCameraSpace(v2.x, v2.y, v2.z)
-        val c3 = camera.toCameraSpace(v3.x, v3.y, v3.z)
+        val tx = camera.target.x; val ty = camera.target.y; val tz = camera.target.z
+        val dx0 = v0.x - tx; val dy0 = v0.y - ty; val dz0 = v0.z - tz
+        val dx1 = v1.x - tx; val dy1 = v1.y - ty; val dz1 = v1.z - tz
+        val dx2 = v2.x - tx; val dy2 = v2.y - ty; val dz2 = v2.z - tz
+        val dx3 = v3.x - tx; val dy3 = v3.y - ty; val dz3 = v3.z - tz
 
-        val projected = if (camera.isFirstPerson) {
-            clipNearPlaneAndProject(listOf(c0, c1, c2, c3)) ?: return
+        val cz0 = camera.camZFromLocal(dx0, dy0, dz0)
+        val cz1 = camera.camZFromLocal(dx1, dy1, dz1)
+        val cz2 = camera.camZFromLocal(dx2, dy2, dz2)
+        val cz3 = camera.camZFromLocal(dx3, dy3, dz3)
+        val near = camera.nearClip
+
+        if (cz0 < near && cz1 < near && cz2 < near && cz3 < near) return
+
+        val cx0 = camera.camX(dx0, dz0); val cy0 = camera.camYFromLocal(dx0, dy0, dz0)
+        val cx1 = camera.camX(dx1, dz1); val cy1 = camera.camYFromLocal(dx1, dy1, dz1)
+        val cx2 = camera.camX(dx2, dz2); val cy2 = camera.camYFromLocal(dx2, dy2, dz2)
+        val cx3 = camera.camX(dx3, dz3); val cy3 = camera.camYFromLocal(dx3, dy3, dz3)
+
+        if (cz0 >= near && cz1 >= near && cz2 >= near && cz3 >= near) {
+            val sx0 = camera.screenX(cx0, cz0); val sy0 = camera.screenY(cy0, cz0)
+            val sx1 = camera.screenX(cx1, cz1); val sy1 = camera.screenY(cy1, cz1)
+            val sx2 = camera.screenX(cx2, cz2); val sy2 = camera.screenY(cy2, cz2)
+            val sx3 = camera.screenX(cx3, cz3); val sy3 = camera.screenY(cy3, cz3)
+
+            val minX = minOf(sx0, sx1, sx2, sx3)
+            val maxX = maxOf(sx0, sx1, sx2, sx3)
+            val minY = minOf(sy0, sy1, sy2, sy3)
+            val maxY = maxOf(sy0, sy1, sy2, sy3)
+            if (maxX < -120f || minX > camera.screenW + 120f || maxY < -120f || minY > camera.screenH + 120f) return
+
+            val avgDepth = (cz0 + cz1 + cz2 + cz3) * 0.25f + depthBias
+            val shaded = shadeColorScalar(
+                color, nx, ny, nz,
+                (v0.x + v1.x + v2.x + v3.x) * 0.25f,
+                (v0.y + v1.y + v2.y + v3.y) * 0.25f,
+                (v0.z + v1.z + v2.z + v3.z) * 0.25f,
+                avgDepth, unlit, specular
+            )
+            val gradHi = if (quality == GraphicsQuality.HIGH && !unlit && specular >= 0.50f && avgDepth < 850f) {
+                lerp(shaded, sunTint.copy(alpha = shaded.alpha), (specular * 0.24f).coerceAtMost(0.26f))
+            } else null
+            items.add(
+                Scene3DItem.Poly(
+                    depth = avgDepth,
+                    ptCount = 4,
+                    x0 = sx0, y0 = sy0,
+                    x1 = sx1, y1 = sy1,
+                    x2 = sx2, y2 = sy2,
+                    x3 = sx3, y3 = sy3,
+                    fillColor = shaded,
+                    strokeColor = if (isLowRam) null else strokeColor,
+                    highlightColor = gradHi
+                )
+            )
         } else {
-            if (c0.z < camera.nearClip || c1.z < camera.nearClip || c2.z < camera.nearClip || c3.z < camera.nearClip) return
-            val p0 = camera.projectCameraSpace(c0)
-            val p1 = camera.projectCameraSpace(c1)
-            val p2 = camera.projectCameraSpace(c2)
-            val p3 = camera.projectCameraSpace(c3)
-            val minX = minOf(p0.sx, p1.sx, p2.sx, p3.sx)
-            val maxX = maxOf(p0.sx, p1.sx, p2.sx, p3.sx)
-            val minY = minOf(p0.sy, p1.sy, p2.sy, p3.sy)
-            val maxY = maxOf(p0.sy, p1.sy, p2.sy, p3.sy)
-            if (maxX < -60f || minX > camera.screenW + 60f || maxY < -60f || minY > camera.screenH + 60f) return
-            Pair(
-                listOf(Offset(p0.sx, p0.sy), Offset(p1.sx, p1.sy), Offset(p2.sx, p2.sy), Offset(p3.sx, p3.sy)),
-                (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25f
+            val avgDepth = (cz0.coerceAtLeast(near) + cz1.coerceAtLeast(near) + cz2.coerceAtLeast(near) + cz3.coerceAtLeast(near)) * 0.25f + depthBias
+            val shaded = shadeColorScalar(
+                color, nx, ny, nz,
+                (v0.x + v1.x + v2.x + v3.x) * 0.25f,
+                (v0.y + v1.y + v2.y + v3.y) * 0.25f,
+                (v0.z + v1.z + v2.z + v3.z) * 0.25f,
+                avgDepth, unlit, specular
             )
+            tmpCx[0] = cx0; tmpCx[1] = cx1; tmpCx[2] = cx2; tmpCx[3] = cx3
+            tmpCy[0] = cy0; tmpCy[1] = cy1; tmpCy[2] = cy2; tmpCy[3] = cy3
+            tmpCz[0] = cz0; tmpCz[1] = cz1; tmpCz[2] = cz2; tmpCz[3] = cz3
+            clipAndEmitPoly(4, tmpCx, tmpCy, tmpCz, shaded, strokeColor, null, depthBias)
         }
-
-        val avgDepth = projected.second + depthBias
-        val centerPos = Vec3(
-            (v0.x + v1.x + v2.x + v3.x) * 0.25f,
-            (v0.y + v1.y + v2.y + v3.y) * 0.25f,
-            (v0.z + v1.z + v2.z + v3.z) * 0.25f
-        )
-        val shaded = shadeColor(color, normal, centerPos, avgDepth, unlit, specular)
-        items.add(
-            Scene3DItem.Poly(
-                depth = avgDepth,
-                pts = projected.first,
-                fillColor = shaded,
-                strokeColor = strokeColor
-            )
-        )
     }
 
     fun addTri(
@@ -466,48 +644,88 @@ class Scene3DCollector(
         depthBias: Float = 0f,
         specular: Float = 0f
     ) {
-        val normal = (v1 - v0).cross(v2 - v0).normalized()
-        if (!doubleSided) {
-            val toEye = camera.eyePos - v0
-            if (normal.dot(toEye) <= 0f) return
-        }
-        val c0 = camera.toCameraSpace(v0.x, v0.y, v0.z)
-        val c1 = camera.toCameraSpace(v1.x, v1.y, v1.z)
-        val c2 = camera.toCameraSpace(v2.x, v2.y, v2.z)
-
-        val projected = if (camera.isFirstPerson) {
-            clipNearPlaneAndProject(listOf(c0, c1, c2)) ?: return
+        val e1x = v1.x - v0.x; val e1y = v1.y - v0.y; val e1z = v1.z - v0.z
+        val e2x = v2.x - v0.x; val e2y = v2.y - v0.y; val e2z = v2.z - v0.z
+        var nx = e1y * e2z - e1z * e2y
+        var ny = e1z * e2x - e1x * e2z
+        var nz = e1x * e2y - e1y * e2x
+        val nLen = sqrt(nx * nx + ny * ny + nz * nz)
+        if (nLen > 1e-5f) {
+            val invN = 1f / nLen
+            nx *= invN; ny *= invN; nz *= invN
         } else {
-            if (c0.z < camera.nearClip || c1.z < camera.nearClip || c2.z < camera.nearClip) return
-            val p0 = camera.projectCameraSpace(c0)
-            val p1 = camera.projectCameraSpace(c1)
-            val p2 = camera.projectCameraSpace(c2)
-            val minX = minOf(p0.sx, p1.sx, p2.sx)
-            val maxX = maxOf(p0.sx, p1.sx, p2.sx)
-            val minY = minOf(p0.sy, p1.sy, p2.sy)
-            val maxY = maxOf(p0.sy, p1.sy, p2.sy)
-            if (maxX < -60f || minX > camera.screenW + 60f || maxY < -60f || minY > camera.screenH + 60f) return
-            Pair(
-                listOf(Offset(p0.sx, p0.sy), Offset(p1.sx, p1.sy), Offset(p2.sx, p2.sy)),
-                (p0.depth + p1.depth + p2.depth) / 3f
-            )
+            nx = 0f; ny = 1f; nz = 0f
         }
 
-        val avgDepth = projected.second + depthBias
-        val centerPos = Vec3(
-            (v0.x + v1.x + v2.x) / 3f,
-            (v0.y + v1.y + v2.y) / 3f,
-            (v0.z + v1.z + v2.z) / 3f
-        )
-        val shaded = shadeColor(color, normal, centerPos, avgDepth, unlit, specular)
-        items.add(
-            Scene3DItem.Poly(
-                depth = avgDepth,
-                pts = projected.first,
-                fillColor = shaded,
-                strokeColor = strokeColor
+        if (!doubleSided) {
+            val dotEye = nx * (camera.eyePos.x - v0.x) + ny * (camera.eyePos.y - v0.y) + nz * (camera.eyePos.z - v0.z)
+            if (dotEye <= 0f) return
+        }
+
+        val tx = camera.target.x; val ty = camera.target.y; val tz = camera.target.z
+        val dx0 = v0.x - tx; val dy0 = v0.y - ty; val dz0 = v0.z - tz
+        val dx1 = v1.x - tx; val dy1 = v1.y - ty; val dz1 = v1.z - tz
+        val dx2 = v2.x - tx; val dy2 = v2.y - ty; val dz2 = v2.z - tz
+
+        val cz0 = camera.camZFromLocal(dx0, dy0, dz0)
+        val cz1 = camera.camZFromLocal(dx1, dy1, dz1)
+        val cz2 = camera.camZFromLocal(dx2, dy2, dz2)
+        val near = camera.nearClip
+
+        if (cz0 < near && cz1 < near && cz2 < near) return
+
+        val cx0 = camera.camX(dx0, dz0); val cy0 = camera.camYFromLocal(dx0, dy0, dz0)
+        val cx1 = camera.camX(dx1, dz1); val cy1 = camera.camYFromLocal(dx1, dy1, dz1)
+        val cx2 = camera.camX(dx2, dz2); val cy2 = camera.camYFromLocal(dx2, dy2, dz2)
+
+        if (cz0 >= near && cz1 >= near && cz2 >= near) {
+            val sx0 = camera.screenX(cx0, cz0); val sy0 = camera.screenY(cy0, cz0)
+            val sx1 = camera.screenX(cx1, cz1); val sy1 = camera.screenY(cy1, cz1)
+            val sx2 = camera.screenX(cx2, cz2); val sy2 = camera.screenY(cy2, cz2)
+
+            val minX = minOf(sx0, sx1, sx2)
+            val maxX = maxOf(sx0, sx1, sx2)
+            val minY = minOf(sy0, sy1, sy2)
+            val maxY = maxOf(sy0, sy1, sy2)
+            if (maxX < -120f || minX > camera.screenW + 120f || maxY < -120f || minY > camera.screenH + 120f) return
+
+            val avgDepth = (cz0 + cz1 + cz2) / 3f + depthBias
+            val shaded = shadeColorScalar(
+                color, nx, ny, nz,
+                (v0.x + v1.x + v2.x) / 3f,
+                (v0.y + v1.y + v2.y) / 3f,
+                (v0.z + v1.z + v2.z) / 3f,
+                avgDepth, unlit, specular
             )
-        )
+            val gradHi = if (quality == GraphicsQuality.HIGH && !unlit && specular >= 0.50f && avgDepth < 850f) {
+                lerp(shaded, sunTint.copy(alpha = shaded.alpha), (specular * 0.22f).coerceAtMost(0.24f))
+            } else null
+            items.add(
+                Scene3DItem.Poly(
+                    depth = avgDepth,
+                    ptCount = 3,
+                    x0 = sx0, y0 = sy0,
+                    x1 = sx1, y1 = sy1,
+                    x2 = sx2, y2 = sy2,
+                    fillColor = shaded,
+                    strokeColor = if (isLowRam) null else strokeColor,
+                    highlightColor = gradHi
+                )
+            )
+        } else {
+            val avgDepth = (cz0.coerceAtLeast(near) + cz1.coerceAtLeast(near) + cz2.coerceAtLeast(near)) / 3f + depthBias
+            val shaded = shadeColorScalar(
+                color, nx, ny, nz,
+                (v0.x + v1.x + v2.x) / 3f,
+                (v0.y + v1.y + v2.y) / 3f,
+                (v0.z + v1.z + v2.z) / 3f,
+                avgDepth, unlit, specular
+            )
+            tmpCx[0] = cx0; tmpCx[1] = cx1; tmpCx[2] = cx2
+            tmpCy[0] = cy0; tmpCy[1] = cy1; tmpCy[2] = cy2
+            tmpCz[0] = cz0; tmpCz[1] = cz1; tmpCz[2] = cz2
+            clipAndEmitPoly(3, tmpCx, tmpCy, tmpCz, shaded, strokeColor, null, depthBias)
+        }
     }
 
     /**
@@ -524,7 +742,8 @@ class Scene3DCollector(
         topColor: Color = color,
         stroke: Color? = Color(0x3828180C),
         depthBias: Float = 0f,
-        unlit: Boolean = false
+        unlit: Boolean = false,
+        specular: Float = 0f
     ) {
         val hx = sx * 0.5f
         val hz = sz * 0.5f
@@ -541,21 +760,16 @@ class Scene3DCollector(
         val tBR = Vec3(cx + hx, y1, cz - hz)
         val tBL = Vec3(cx - hx, y1, cz - hz)
 
-        // Winding order CCW outward for accurate backface culling & outward normals:
-        // Front (+Z)
-        addQuad(bFL, bFR, tFR, tFL, color, stroke, unlit = unlit, depthBias = depthBias)
-        // Back (-Z)
-        addQuad(bBR, bBL, tBL, tBR, color, stroke, unlit = unlit, depthBias = depthBias)
-        // Right (+X)
-        addQuad(bFR, bBR, tBR, tFR, color, stroke, unlit = unlit, depthBias = depthBias)
-        // Left (-X)
-        addQuad(bBL, bFL, tFL, tBL, color, stroke, unlit = unlit, depthBias = depthBias)
-        // Top (+Y)
-        addQuad(tFL, tFR, tBR, tBL, topColor, stroke, unlit = unlit, depthBias = depthBias)
+        addQuad(bFL, bFR, tFR, tFL, color, stroke, unlit = unlit, depthBias = depthBias, specular = specular)
+        addQuad(bBR, bBL, tBL, tBR, color, stroke, unlit = unlit, depthBias = depthBias, specular = specular)
+        addQuad(bFR, bBR, tBR, tFR, color, stroke, unlit = unlit, depthBias = depthBias, specular = specular)
+        addQuad(bBL, bFL, tFL, tBL, color, stroke, unlit = unlit, depthBias = depthBias, specular = specular)
+        addQuad(tFL, tFR, tBR, tBL, topColor, stroke, unlit = unlit, depthBias = depthBias, specular = specular)
     }
 
     /**
-     * Adds a true 3D pitched gable roof (ridge running along X axis) with overhang!
+     * Adds a handcrafted true-3D pitched gable roof with gently swept curved eaves,
+     * layered terracotta/wood shingle courses, fascia trim & capped ridge beam!
      */
     fun addGableRoofX(
         cx: Float,
@@ -567,32 +781,153 @@ class Scene3DCollector(
         overhang: Float,
         roofColor: Color,
         gableColor: Color,
-        stroke: Color? = Color(0x4433180C)
+        stroke: Color? = Color(0x3633180C),
+        specular: Float = 0.24f
     ) {
         val hx = sx * 0.5f + overhang
         val hz = sz * 0.5f + overhang
-        val y0 = baseY
-        val yPeak = baseY + peakH
+        val bands = if (isLowRam) 2 else 3
+        val ridgeCol = lerp(roofColor, Color(0xFF3E1F12), 0.30f)
 
-        val fl = Vec3(cx - hx, y0, cz + hz)
-        val fr = Vec3(cx + hx, y0, cz + hz)
-        val br = Vec3(cx + hx, y0, cz - hz)
-        val bl = Vec3(cx - hx, y0, cz - hz)
-        val ridgeL = Vec3(cx - hx, yPeak, cz)
-        val ridgeR = Vec3(cx + hx, yPeak, cz)
+        var prevZ = hz
+        var prevY = baseY
+        for (b in 1..bands) {
+            val t = b.toFloat() / bands
+            // Gentle concave pagoda-cottage curve: steeper near ridge, flared softly at eaves!
+            val nextZ = hz * (1f - t)
+            val nextY = baseY + peakH * (t * 0.72f + t * t * 0.28f)
+            val shadeT = (b - 1f) / bands.coerceAtLeast(1)
+            val bandCol = lerp(lerp(roofColor, Color.Black, 0.08f), lerp(roofColor, Color.White, 0.14f), shadeT)
+            val bandStroke = if (b == 1 || !isLowRam) stroke else null
 
-        // Front roof slope (+Z)
-        addQuad(fl, fr, ridgeR, ridgeL, roofColor, stroke)
-        // Back roof slope (-Z)
-        addQuad(br, bl, ridgeL, ridgeR, roofColor, stroke)
-        // Left gable triangle (-X)
-        addTri(bl, fl, ridgeL, gableColor, stroke)
-        // Right gable triangle (+X)
-        addTri(fr, br, ridgeR, gableColor, stroke)
+            // Front slope (+Z)
+            addQuad(
+                Vec3(cx - hx, prevY, cz + prevZ),
+                Vec3(cx + hx, prevY, cz + prevZ),
+                Vec3(cx + hx, nextY, cz + nextZ),
+                Vec3(cx - hx, nextY, cz + nextZ),
+                bandCol, bandStroke, specular = specular + shadeT * 0.08f
+            )
+            // Back slope (-Z)
+            addQuad(
+                Vec3(cx + hx, prevY, cz - prevZ),
+                Vec3(cx - hx, prevY, cz - prevZ),
+                Vec3(cx - hx, nextY, cz - nextZ),
+                Vec3(cx + hx, nextY, cz - nextZ),
+                bandCol, bandStroke, specular = specular + shadeT * 0.08f
+            )
+            // Gable end triangles/quads filling flush beneath curved slopes
+            addQuad(
+                Vec3(cx - hx, prevY, cz - prevZ),
+                Vec3(cx - hx, prevY, cz + prevZ),
+                Vec3(cx - hx, nextY, cz + nextZ),
+                Vec3(cx - hx, nextY, cz - nextZ),
+                gableColor, null
+            )
+            addQuad(
+                Vec3(cx + hx, prevY, cz + prevZ),
+                Vec3(cx + hx, prevY, cz - prevZ),
+                Vec3(cx + hx, nextY, cz - nextZ),
+                Vec3(cx + hx, nextY, cz + nextZ),
+                gableColor, null
+            )
+            prevZ = nextZ
+            prevY = nextY
+        }
+
+        // Crisp wooden fascia eaves trim & top ridge beam cap
+        addBox(cx, baseY - 3.5f, cz + hz, hx * 2f + 2f, 4.5f, 3.5f, ridgeCol, ridgeCol, stroke = null)
+        addBox(cx, baseY - 3.5f, cz - hz, hx * 2f + 2f, 4.5f, 3.5f, ridgeCol, ridgeCol, stroke = null)
+        addBox(cx, baseY + peakH - 2f, cz, hx * 2f + 4f, 6.5f, 7.5f, ridgeCol, lerp(ridgeCol, Color.White, 0.16f), stroke = null, specular = specular)
     }
 
     /**
-     * Adds a true 3D cylinder (or tapered frustum) for silos, windmills, wells, trunks & fountains!
+     * Iconic curved Dutch Gambrel Barn Roof with knee break, white fascia trim & crisp ridge cap!
+     */
+    fun addGambrelRoofX(
+        cx: Float,
+        baseY: Float,
+        cz: Float,
+        sx: Float,
+        peakH: Float,
+        sz: Float,
+        overhang: Float,
+        roofColor: Color,
+        gableColor: Color,
+        trimColor: Color = Color(0xFFF7F2E8),
+        specular: Float = 0.24f
+    ) {
+        val hx = sx * 0.5f + overhang
+        val hz = sz * 0.5f + overhang
+        // Profile points from eave (1.0, 0.0) -> lower knee (0.72, 0.56) -> upper knee (0.34, 0.88) -> peak (0.0, 1.0)
+        val profile = listOf(
+            hz to baseY,
+            hz * 0.72f to baseY + peakH * 0.56f,
+            hz * 0.34f to baseY + peakH * 0.88f,
+            0f to baseY + peakH
+        )
+        for (i in 0 until profile.size - 1) {
+            val (z0, y0) = profile[i]
+            val (z1, y1) = profile[i + 1]
+            val col = lerp(lerp(roofColor, Color.Black, 0.07f), lerp(roofColor, Color.White, 0.16f), i / 2f)
+            // Front & back slopes
+            addQuad(Vec3(cx - hx, y0, cz + z0), Vec3(cx + hx, y0, cz + z0), Vec3(cx + hx, y1, cz + z1), Vec3(cx - hx, y1, cz + z1), col, Color(0x302A140A), specular = specular)
+            addQuad(Vec3(cx + hx, y0, cz - z0), Vec3(cx - hx, y0, cz - z0), Vec3(cx - hx, y1, cz - z1), Vec3(cx + hx, y1, cz - z1), col, Color(0x302A140A), specular = specular)
+            // Left & right barn gable siding
+            addQuad(Vec3(cx - hx, y0, cz - z0), Vec3(cx - hx, y0, cz + z0), Vec3(cx - hx, y1, cz + z1), Vec3(cx - hx, y1, cz - z1), gableColor, null)
+            addQuad(Vec3(cx + hx, y0, cz + z0), Vec3(cx + hx, y0, cz - z0), Vec3(cx + hx, y1, cz - z1), Vec3(cx + hx, y1, cz + z1), gableColor, null)
+        }
+        // Crisp barn white fascia trim along eaves & ridge cap
+        addBox(cx, baseY - 3.5f, cz + hz, hx * 2f + 3f, 5f, 4f, trimColor, trimColor, stroke = null)
+        addBox(cx, baseY - 3.5f, cz - hz, hx * 2f + 3f, 5f, 4f, trimColor, trimColor, stroke = null)
+        addBox(cx, baseY + peakH - 2f, cz, hx * 2f + 5f, 6.5f, 8.5f, trimColor, Color.White, stroke = null, specular = 0.35f)
+    }
+
+    /**
+     * Pointed wooden directional signpost arrow plank (left or right).
+     */
+    fun addArrowSignX(
+        cx: Float,
+        y: Float,
+        cz: Float,
+        length: Float,
+        height: Float,
+        pointRight: Boolean,
+        sideColor: Color,
+        faceColor: Color
+    ) {
+        val dir = if (pointRight) 1f else -1f
+        val bodyEnd = length * 0.72f
+        val xBase = cx
+        val xMid = cx + dir * bodyEnd
+        val xTip = cx + dir * length
+        val y0 = y
+        val y1 = y + height
+        val yMid = (y0 + y1) * 0.5f
+        val fz = cz + 2.5f
+        val bz = cz - 2.5f
+
+        addQuad(
+            Vec3(minOf(xBase, xMid), y0, fz), Vec3(maxOf(xBase, xMid), y0, fz),
+            Vec3(maxOf(xBase, xMid), y1, fz), Vec3(minOf(xBase, xMid), y1, fz),
+            faceColor, Color(0x40331A0A)
+        )
+        addQuad(
+            Vec3(maxOf(xBase, xMid), y0, bz), Vec3(minOf(xBase, xMid), y0, bz),
+            Vec3(minOf(xBase, xMid), y1, bz), Vec3(maxOf(xBase, xMid), y1, bz),
+            sideColor, Color(0x40331A0A)
+        )
+        if (pointRight) {
+            addTri(Vec3(xMid, y0, fz), Vec3(xTip, yMid, fz), Vec3(xMid, y1, fz), faceColor, Color(0x40331A0A))
+            addTri(Vec3(xTip, yMid, bz), Vec3(xMid, y0, bz), Vec3(xMid, y1, bz), sideColor, Color(0x40331A0A))
+        } else {
+            addTri(Vec3(xTip, yMid, fz), Vec3(xMid, y0, fz), Vec3(xMid, y1, fz), faceColor, Color(0x40331A0A))
+            addTri(Vec3(xMid, y0, bz), Vec3(xTip, yMid, bz), Vec3(xMid, y1, bz), sideColor, Color(0x40331A0A))
+        }
+    }
+
+    /**
+     * Adds a true 3D cylinder (or tapered frustum) with adaptive LOD segments!
      */
     fun addCylinder(
         cx: Float,
@@ -604,35 +939,31 @@ class Scene3DCollector(
         segments: Int,
         color: Color,
         topColor: Color? = color,
-        stroke: Color? = Color(0x2A24160B)
+        stroke: Color? = Color(0x2A24160B),
+        specular: Float = 0f
     ) {
+        val segs = lodSegs(segments)
         val y0 = baseY
         val y1 = baseY + height
-        val topPts = if (topColor != null) mutableListOf<Vec3>() else null
-        for (i in 0 until segments) {
-            val a0 = (i.toFloat() / segments) * (2f * PI.toFloat())
-            val a1 = ((i + 1).toFloat() / segments) * (2f * PI.toFloat())
-            val b0 = Vec3(cx + cos(a0) * rBottom, y0, cz + sin(a0) * rBottom)
-            val b1 = Vec3(cx + cos(a1) * rBottom, y0, cz + sin(a1) * rBottom)
-            val t1 = Vec3(cx + cos(a1) * rTop, y1, cz + sin(a1) * rTop)
-            val t0 = Vec3(cx + cos(a0) * rTop, y1, cz + sin(a0) * rTop)
-            // Note: in right-handed XZ with +Z south, increasing angle from +X toward +Z goes clockwise from top,
-            // so outward normal is (b1, b0, t0, t1).
-            addQuad(b1, b0, t0, t1, color, stroke)
-            topPts?.add(t0)
-        }
-        if (topColor != null && topPts != null && topPts.size >= 3) {
-            val centerTop = Vec3(cx, y1, cz)
-            for (i in 0 until segments) {
-                val p0 = topPts[i]
-                val p1 = topPts[(i + 1) % segments]
-                addTri(centerTop, p1, p0, topColor, null)
+        val centerTop = if (topColor != null) Vec3(cx, y1, cz) else null
+        var prevB = Vec3(cx + rBottom, y0, cz)
+        var prevT = Vec3(cx + rTop, y1, cz)
+        for (i in 1..segs) {
+            val a = (i.toFloat() / segs) * (2f * PI.toFloat())
+            val ca = cos(a); val sa = sin(a)
+            val nextB = Vec3(cx + ca * rBottom, y0, cz + sa * rBottom)
+            val nextT = Vec3(cx + ca * rTop, y1, cz + sa * rTop)
+            addQuad(nextB, prevB, prevT, nextT, color, stroke, specular = specular)
+            if (centerTop != null && topColor != null) {
+                addTri(centerTop, nextT, prevT, topColor, null, specular = specular)
             }
+            prevB = nextB
+            prevT = nextT
         }
     }
 
     /**
-     * Adds a true 3D cone/pyramid for pine trees, windmill roofs, pagoda gazebos & silo domes!
+     * Adds a true 3D cone/pyramid with adaptive LOD segments!
      */
     fun addCone(
         cx: Float,
@@ -642,20 +973,22 @@ class Scene3DCollector(
         height: Float,
         segments: Int,
         color: Color,
-        stroke: Color? = Color(0x2E1D140A)
+        stroke: Color? = Color(0x2E1D140A),
+        specular: Float = 0f
     ) {
+        val segs = lodSegs(segments)
         val apex = Vec3(cx, baseY + height, cz)
-        for (i in 0 until segments) {
-            val a0 = (i.toFloat() / segments) * (2f * PI.toFloat())
-            val a1 = ((i + 1).toFloat() / segments) * (2f * PI.toFloat())
-            val p0 = Vec3(cx + cos(a0) * radius, baseY, cz + sin(a0) * radius)
-            val p1 = Vec3(cx + cos(a1) * radius, baseY, cz + sin(a1) * radius)
-            addTri(p1, p0, apex, color, stroke)
+        var prevP = Vec3(cx + radius, baseY, cz)
+        for (i in 1..segs) {
+            val a = (i.toFloat() / segs) * (2f * PI.toFloat())
+            val nextP = Vec3(cx + cos(a) * radius, baseY, cz + sin(a) * radius)
+            addTri(nextP, prevP, apex, color, stroke, specular = specular)
+            prevP = nextP
         }
     }
 
     /**
-     * Smooth 8-sided chamfered/beveled 3D bed prism (eliminates sharp 90° box corners on farm beds!).
+     * Smooth 8-sided chamfered/beveled 3D bed prism!
      */
     fun addBeveledBed3D(
         cx: Float,
@@ -677,7 +1010,7 @@ class Scene3DCollector(
         val y0 = baseY
         val y1 = baseY + sy
 
-        val ringB = listOf(
+        val ringB = arrayOf(
             Vec3(cx - hx + b, y0, cz + hz),
             Vec3(cx + hx - b, y0, cz + hz),
             Vec3(cx + hx, y0, cz + hz - b),
@@ -690,7 +1023,7 @@ class Scene3DCollector(
         val hxt = hx - topInset
         val hzt = hz - topInset
         val bt = (b - topInset * 0.5f).coerceAtLeast(2f)
-        val ringT = listOf(
+        val ringT = arrayOf(
             Vec3(cx - hxt + bt, y1, cz + hzt),
             Vec3(cx + hxt - bt, y1, cz + hzt),
             Vec3(cx + hxt, y1, cz + hzt - bt),
@@ -701,19 +1034,16 @@ class Scene3DCollector(
             Vec3(cx - hxt, y1, cz + hzt - bt)
         )
 
-        for (i in 0 until 8) {
-            val j = (i + 1) % 8
-            addQuad(ringB[i], ringB[j], ringT[j], ringT[i], sideColor, stroke, depthBias = depthBias)
-        }
         val topCenter = Vec3(cx, y1 + 1.2f, cz)
         for (i in 0 until 8) {
             val j = (i + 1) % 8
+            addQuad(ringB[i], ringB[j], ringT[j], ringT[i], sideColor, stroke, depthBias = depthBias)
             addTri(ringT[i], ringT[j], topCenter, topColor, null, depthBias = depthBias)
         }
     }
 
     /**
-     * Multi-ring rounded 3D ellipsoid/dome for lush organic tree canopies, rocks, bushes & hilltops!
+     * Multi-ring rounded 3D ellipsoid/dome with adaptive LOD rings & segments!
      */
     fun addSmoothDome3D(
         cx: Float,
@@ -727,42 +1057,42 @@ class Scene3DCollector(
         baseColor: Color,
         topColor: Color,
         stroke: Color? = null,
-        depthBias: Float = 0f
+        depthBias: Float = 0f,
+        specular: Float = 0f
     ) {
-        val ringList = ArrayList<List<Vec3>>(rings)
-        for (r in 0..rings) {
-            val lat = (r.toFloat() / rings) * (PI.toFloat() * 0.5f)
+        val rCount = lodRings(rings)
+        val sCount = lodSegs(segments)
+        val ringList = Array(rCount + 1) { r ->
+            val lat = (r.toFloat() / rCount) * (PI.toFloat() * 0.5f)
             val radScale = cos(lat)
             val y = baseY + sin(lat) * ry
-            val pts = ArrayList<Vec3>(segments)
-            for (s in 0 until segments) {
-                val a = (s.toFloat() / segments) * (2f * PI.toFloat())
-                pts.add(Vec3(cx + cos(a) * rx * radScale, y, cz + sin(a) * rz * radScale))
+            Array(sCount) { s ->
+                val a = (s.toFloat() / sCount) * (2f * PI.toFloat())
+                Vec3(cx + cos(a) * rx * radScale, y, cz + sin(a) * rz * radScale)
             }
-            ringList.add(pts)
         }
-        for (r in 0 until rings) {
-            val t = (r + 0.5f) / rings
+        for (r in 0 until rCount) {
+            val t = (r + 0.5f) / rCount
             val col = lerp(baseColor, topColor, t)
             val cur = ringList[r]
             val next = ringList[r + 1]
-            if (r == rings - 1) {
+            if (r == rCount - 1) {
                 val apex = Vec3(cx, baseY + ry, cz)
-                for (s in 0 until segments) {
-                    val sn = (s + 1) % segments
-                    addTri(cur[sn], cur[s], apex, topColor, stroke, depthBias = depthBias)
+                for (s in 0 until sCount) {
+                    val sn = (s + 1) % sCount
+                    addTri(cur[sn], cur[s], apex, topColor, stroke, depthBias = depthBias, specular = specular)
                 }
             } else {
-                for (s in 0 until segments) {
-                    val sn = (s + 1) % segments
-                    addQuad(cur[sn], cur[s], next[s], next[sn], col, stroke, depthBias = depthBias)
+                for (s in 0 until sCount) {
+                    val sn = (s + 1) % sCount
+                    addQuad(cur[sn], cur[s], next[s], next[sn], col, stroke, depthBias = depthBias, specular = specular)
                 }
             }
         }
     }
 
     /**
-     * Smooth multi-segment horizontal 3D elliptical disc (water lakes, pond, plaza, soft ground shadows).
+     * Smooth multi-segment horizontal 3D elliptical disc with adaptive LOD segments!
      */
     fun addDisk3D(
         cx: Float,
@@ -777,18 +1107,19 @@ class Scene3DCollector(
         depthBias: Float = 0f,
         specular: Float = 0f
     ) {
+        val segs = lodSegs(segments)
         val center = Vec3(cx, y, cz)
-        for (i in 0 until segments) {
-            val a0 = (i.toFloat() / segments) * (2f * PI.toFloat())
-            val a1 = ((i + 1).toFloat() / segments) * (2f * PI.toFloat())
-            val p0 = Vec3(cx + cos(a0) * rx, y, cz + sin(a0) * rz)
-            val p1 = Vec3(cx + cos(a1) * rx, y, cz + sin(a1) * rz)
-            addTri(center, p1, p0, color, stroke, doubleSided = true, unlit = unlit, depthBias = depthBias, specular = specular)
+        var prevP = Vec3(cx + rx, y, cz)
+        for (i in 1..segs) {
+            val a = (i.toFloat() / segs) * (2f * PI.toFloat())
+            val nextP = Vec3(cx + cos(a) * rx, y, cz + sin(a) * rz)
+            addTri(center, nextP, prevP, color, stroke, doubleSided = true, unlit = unlit, depthBias = depthBias, specular = specular)
+            prevP = nextP
         }
     }
 
     /**
-     * Smooth horizontal 3D ring (target highlight ring, plaza border curb, circular flowerbed rim).
+     * Smooth horizontal 3D ring with adaptive LOD segments!
      */
     fun addRing3D(
         cx: Float,
@@ -799,21 +1130,25 @@ class Scene3DCollector(
         segments: Int,
         color: Color,
         unlit: Boolean = true,
-        depthBias: Float = 0f
+        depthBias: Float = 0f,
+        specular: Float = 0f
     ) {
-        for (i in 0 until segments) {
-            val a0 = (i.toFloat() / segments) * (2f * PI.toFloat())
-            val a1 = ((i + 1).toFloat() / segments) * (2f * PI.toFloat())
-            val i0 = Vec3(cx + cos(a0) * innerR, y, cz + sin(a0) * innerR)
-            val i1 = Vec3(cx + cos(a1) * innerR, y, cz + sin(a1) * innerR)
-            val o1 = Vec3(cx + cos(a1) * outerR, y, cz + sin(a1) * outerR)
-            val o0 = Vec3(cx + cos(a0) * outerR, y, cz + sin(a0) * outerR)
-            addQuad(i0, o0, o1, i1, color, null, doubleSided = true, unlit = unlit, depthBias = depthBias)
+        val segs = lodSegs(segments)
+        var prevI = Vec3(cx + innerR, y, cz)
+        var prevO = Vec3(cx + outerR, y, cz)
+        for (i in 1..segs) {
+            val a = (i.toFloat() / segs) * (2f * PI.toFloat())
+            val ca = cos(a); val sa = sin(a)
+            val nextI = Vec3(cx + ca * innerR, y, cz + sa * innerR)
+            val nextO = Vec3(cx + ca * outerR, y, cz + sa * outerR)
+            addQuad(prevI, prevO, nextO, nextI, color, null, doubleSided = true, unlit = unlit, depthBias = depthBias, specular = specular)
+            prevI = nextI
+            prevO = nextO
         }
     }
 
     /**
-     * Full 3D Ellipsoid / Sphere centered at (cx, cy, cz) for true-3D heads, hands, animal bodies & hats!
+     * Full 3D Ellipsoid / Sphere with adaptive LOD bands & segments!
      */
     fun addEllipsoid3D(
         cx: Float,
@@ -828,49 +1163,44 @@ class Scene3DCollector(
         topColor: Color = bottomColor,
         yawRad: Float = 0f,
         stroke: Color? = null,
-        depthBias: Float = 0f
+        depthBias: Float = 0f,
+        specular: Float = 0f
     ) {
+        val bands = lodLatBands(latBands)
+        val segs = lodSegs(segments)
         val cosY = cos(yawRad)
         val sinY = sin(yawRad)
-        fun pt(lat: Float, lon: Float): Vec3 {
-            val cl = cos(lat)
-            val lx = cos(lon) * rx * cl
-            val ly = sin(lat) * ry
-            val lz = sin(lon) * rz * cl
-            val wx = cx + lx * cosY + lz * sinY
-            val wz = cz - lx * sinY + lz * cosY
-            return Vec3(wx, cy + ly, wz)
-        }
 
-        val rings = ArrayList<List<Vec3>>(latBands + 1)
-        for (r in 0..latBands) {
-            val lat = -PI.toFloat() * 0.5f + (r.toFloat() / latBands) * PI.toFloat()
-            val row = ArrayList<Vec3>(segments)
-            for (s in 0 until segments) {
-                val lon = (s.toFloat() / segments) * (2f * PI.toFloat())
-                row.add(pt(lat, lon))
+        val rings = Array(bands + 1) { r ->
+            val lat = -PI.toFloat() * 0.5f + (r.toFloat() / bands) * PI.toFloat()
+            val cl = cos(lat)
+            val ly = sin(lat) * ry
+            Array(segs) { s ->
+                val lon = (s.toFloat() / segs) * (2f * PI.toFloat())
+                val lx = cos(lon) * rx * cl
+                val lz = sin(lon) * rz * cl
+                Vec3(cx + lx * cosY + lz * sinY, cy + ly, cz - lx * sinY + lz * cosY)
             }
-            rings.add(row)
         }
         val southPole = Vec3(cx, cy - ry, cz)
         val northPole = Vec3(cx, cy + ry, cz)
-        for (r in 0 until latBands) {
-            val t = (r + 0.5f) / latBands
+        for (r in 0 until bands) {
+            val t = (r + 0.5f) / bands
             val col = lerp(bottomColor, topColor, t)
             val cur = rings[r]
             val next = rings[r + 1]
             when (r) {
-                0 -> for (s in 0 until segments) {
-                    val sn = (s + 1) % segments
-                    addTri(southPole, next[s], next[sn], bottomColor, stroke, depthBias = depthBias)
+                0 -> for (s in 0 until segs) {
+                    val sn = (s + 1) % segs
+                    addTri(southPole, next[s], next[sn], bottomColor, stroke, depthBias = depthBias, specular = specular)
                 }
-                latBands - 1 -> for (s in 0 until segments) {
-                    val sn = (s + 1) % segments
-                    addTri(cur[sn], cur[s], northPole, topColor, stroke, depthBias = depthBias)
+                bands - 1 -> for (s in 0 until segs) {
+                    val sn = (s + 1) % segs
+                    addTri(cur[sn], cur[s], northPole, topColor, stroke, depthBias = depthBias, specular = specular)
                 }
-                else -> for (s in 0 until segments) {
-                    val sn = (s + 1) % segments
-                    addQuad(cur[sn], cur[s], next[s], next[sn], col, stroke, depthBias = depthBias)
+                else -> for (s in 0 until segs) {
+                    val sn = (s + 1) % segs
+                    addQuad(cur[sn], cur[s], next[s], next[sn], col, stroke, depthBias = depthBias, specular = specular)
                 }
             }
         }
@@ -891,7 +1221,8 @@ class Scene3DCollector(
         topColor: Color = color,
         stroke: Color? = Color(0x2820120A),
         depthBias: Float = 0f,
-        unlit: Boolean = false
+        unlit: Boolean = false,
+        specular: Float = 0f
     ) {
         val hx = sx * 0.5f
         val hy = sy * 0.5f
@@ -907,12 +1238,12 @@ class Scene3DCollector(
         val bFL = p(-hx, -hy, hz); val bFR = p(hx, -hy, hz); val bBR = p(hx, -hy, -hz); val bBL = p(-hx, -hy, -hz)
         val tFL = p(-hx, hy, hz);  val tFR = p(hx, hy, hz);  val tBR = p(hx, hy, -hz);  val tBL = p(-hx, hy, -hz)
 
-        addQuad(bFL, bFR, tFR, tFL, color, stroke, unlit = unlit, depthBias = depthBias)
-        addQuad(bBR, bBL, tBL, tBR, color, stroke, unlit = unlit, depthBias = depthBias)
-        addQuad(bFR, bBR, tBR, tFR, color, stroke, unlit = unlit, depthBias = depthBias)
-        addQuad(bBL, bFL, tFL, tBL, color, stroke, unlit = unlit, depthBias = depthBias)
-        addQuad(tFL, tFR, tBR, tBL, topColor, stroke, unlit = unlit, depthBias = depthBias)
-        addQuad(bBL, bBR, bFR, bFL, lerp(color, Color.Black, 0.2f), stroke, unlit = unlit, depthBias = depthBias)
+        addQuad(bFL, bFR, tFR, tFL, color, stroke, unlit = unlit, depthBias = depthBias, specular = specular)
+        addQuad(bBR, bBL, tBL, tBR, color, stroke, unlit = unlit, depthBias = depthBias, specular = specular)
+        addQuad(bFR, bBR, tBR, tFR, color, stroke, unlit = unlit, depthBias = depthBias, specular = specular)
+        addQuad(bBL, bFL, tFL, tBL, color, stroke, unlit = unlit, depthBias = depthBias, specular = specular)
+        addQuad(tFL, tFR, tBR, tBL, topColor, stroke, unlit = unlit, depthBias = depthBias, specular = specular)
+        addQuad(bBL, bBR, bFR, bFL, lerp(color, Color.Black, 0.2f), stroke, unlit = unlit, depthBias = depthBias, specular = specular)
     }
 
     /**
@@ -929,6 +1260,7 @@ class Scene3DCollector(
         stroke: Color? = null,
         depthBias: Float = 0f
     ) {
+        val segs = lodSegs(segments)
         val axis = p1 - p0
         if (axis.length() < 1e-4f) return
         val dir = axis.normalized()
@@ -936,20 +1268,22 @@ class Scene3DCollector(
         val u = dir.cross(ref).normalized()
         val v = dir.cross(u).normalized()
 
-        val ring0 = ArrayList<Vec3>(segments)
-        val ring1 = ArrayList<Vec3>(segments)
-        for (i in 0 until segments) {
-            val a = (i.toFloat() / segments) * (2f * PI.toFloat())
-            val ca = cos(a); val sa = sin(a)
-            val offset = u * ca + v * sa
-            ring0.add(p0 + offset * r0)
-            ring1.add(p1 + offset * r1)
+        val ring0 = Array(segs) { i ->
+            val a = (i.toFloat() / segs) * (2f * PI.toFloat())
+            val offset = u * cos(a) + v * sin(a)
+            p0 + offset * r0
         }
-        for (i in 0 until segments) {
-            val j = (i + 1) % segments
+        val ring1 = Array(segs) { i ->
+            val a = (i.toFloat() / segs) * (2f * PI.toFloat())
+            val offset = u * cos(a) + v * sin(a)
+            p1 + offset * r1
+        }
+        val bottomCap = lerp(capColor, Color.Black, 0.15f)
+        for (i in 0 until segs) {
+            val j = (i + 1) % segs
             addQuad(ring0[j], ring0[i], ring1[i], ring1[j], color, stroke, depthBias = depthBias)
             addTri(p1, ring1[j], ring1[i], capColor, null, depthBias = depthBias)
-            addTri(p0, ring0[i], ring0[j], lerp(capColor, Color.Black, 0.15f), null, depthBias = depthBias)
+            addTri(p0, ring0[i], ring0[j], bottomCap, null, depthBias = depthBias)
         }
     }
 
@@ -962,20 +1296,47 @@ class Scene3DCollector(
      */
     fun flushTo(scope: DrawScope) {
         items.sortByDescending { it.depth }
-        for (item in items) {
-            when (item) {
+        for (idx in 0 until items.size) {
+            when (val item = items[idx]) {
                 is Scene3DItem.Poly -> {
-                    val pts = item.pts
-                    if (pts.size < 3) continue
+                    val count = item.ptCount
+                    if (count < 3) continue
                     pathScratch.reset()
-                    pathScratch.moveTo(pts[0].x, pts[0].y)
-                    for (i in 1 until pts.size) {
-                        pathScratch.lineTo(pts[i].x, pts[i].y)
+                    val extra = item.extraXY
+                    if (extra != null) {
+                        pathScratch.moveTo(extra[0], extra[1])
+                        for (i in 1 until count) {
+                            pathScratch.lineTo(extra[i * 2], extra[i * 2 + 1])
+                        }
+                    } else {
+                        pathScratch.moveTo(item.x0, item.y0)
+                        pathScratch.lineTo(item.x1, item.y1)
+                        pathScratch.lineTo(item.x2, item.y2)
+                        if (count == 4) pathScratch.lineTo(item.x3, item.y3)
                     }
                     pathScratch.close()
-                    scope.drawPath(pathScratch, item.fillColor)
+                    val hi = item.highlightColor
+                    if (hi != null) {
+                        val endX = if (count >= 4) item.x2 else item.x1
+                        val endY = if (count >= 4) item.y2 else item.y1
+                        if (abs(item.x0 - endX) + abs(item.y0 - endY) > 3f) {
+                            scope.drawPath(
+                                pathScratch,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(hi, item.fillColor),
+                                    start = Offset(item.x0, item.y0),
+                                    end = Offset(endX, endY)
+                                )
+                            )
+                        } else {
+                            scope.drawPath(pathScratch, item.fillColor)
+                        }
+                    } else {
+                        scope.drawPath(pathScratch, item.fillColor)
+                    }
                     if (item.strokeColor != null) {
-                        scope.drawPath(pathScratch, item.strokeColor, style = Stroke(width = item.strokeWidth))
+                        val st = if (item.strokeWidth == 0.95f) defaultStroke else Stroke(width = item.strokeWidth)
+                        scope.drawPath(pathScratch, item.strokeColor, style = st)
                     }
                 }
                 is Scene3DItem.CustomDraw -> item.drawBlock.invoke(scope)

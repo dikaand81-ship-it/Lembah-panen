@@ -67,20 +67,21 @@ object Crop3DMeshBuilder {
             }
             else -> {
                 val mature = plot.stage >= 4
+                val healthySpec = (0.28f * (1f - wilt)).coerceAtLeast(0.05f)
                 when (plot.cropId) {
                     "turnip" -> {
                         // Plump ivory-violet root bulb peeking above soil + lush leafy crown
-                        scene.addEllipsoid3D(cx, soilTopY + 6.5f * sc, cz, 11.5f * sc, 9.5f * sc, 11.5f * sc, 3, 8, Color(0xFFF6F2E9), Color(0xFFBA68C8))
-                        addLeafyPlume3D(scene, cx + swayX * 0.6f, soilTopY + 15f * sc, cz + swayZ, 4, 10f * sc, leafBase, leafLight)
+                        scene.addEllipsoid3D(cx, soilTopY + 6.5f * sc, cz, 11.5f * sc, 9.5f * sc, 11.5f * sc, 3, 8, Color(0xFFF6F2E9), Color(0xFFBA68C8), specular = 0.45f)
+                        addLeafyPlume3D(scene, cx + swayX * 0.6f, soilTopY + 15f * sc, cz + swayZ, 6, 10.5f * sc, leafBase, leafLight)
                     }
                     "carrot" -> {
                         // Tapered orange carrot crown emerging from earth + feathery plumes
-                        scene.addCylinder(cx, soilTopY + 0.5f, cz, 8.2f * sc, 5.2f * sc, 7.5f * sc, 8, Color(0xFFEB6B1E), Color(0xFFF7943B))
-                        addLeafyPlume3D(scene, cx + swayX * 0.7f, soilTopY + 8f * sc, cz + swayZ, 5, 13f * sc, leafBase, leafLight)
+                        scene.addCylinder(cx, soilTopY + 0.5f, cz, 8.2f * sc, 5.2f * sc, 7.5f * sc, 8, Color(0xFFEB6B1E), Color(0xFFF7943B), specular = 0.35f)
+                        addLeafyPlume3D(scene, cx + swayX * 0.7f, soilTopY + 8f * sc, cz + swayZ, 7, 13.5f * sc, leafBase, leafLight)
                     }
                     "potato" -> {
                         // Bushy flowering potato canopy + golden russet tubers on soil
-                        scene.addSmoothDome3D(cx + swayX * 0.4f, soilTopY + 2f, cz, 16f * sc, 15f * sc, 15f * sc, 3, 8, leafBase, leafLight)
+                        scene.addSmoothDome3D(cx + swayX * 0.4f, soilTopY + 2f, cz, 16f * sc, 15f * sc, 15f * sc, 3, 8, leafBase, leafLight, specular = healthySpec)
                         if (mature) {
                             scene.addEllipsoid3D(cx - 10f, soilTopY + 3.5f, cz + 8f, 5.5f * sc, 4.2f * sc, 4.5f * sc, 2, 6, fruitCol)
                             scene.addEllipsoid3D(cx + 11f, soilTopY + 3.2f, cz + 6f, 5.0f * sc, 3.8f * sc, 4.5f * sc, 2, 6, fruitCol)
@@ -89,44 +90,69 @@ object Crop3DMeshBuilder {
                         }
                     }
                     "cabbage" -> {
-                        // Layered spiral emerald cabbage head wrapped in outer cup leaves
+                        // Layered spiral emerald cabbage head wrapped in ruffled outer cup petals!
                         val headR = if (mature) 14.2f * sc else 10.5f * sc
-                        scene.addSmoothDome3D(cx + swayX * 0.2f, soilTopY + 1f, cz, headR + 4f, 9f * sc, headR + 4f, 2, 8, leafBase, leafBase)
-                        scene.addEllipsoid3D(cx + swayX * 0.25f, soilTopY + 9.5f * sc, cz, headR, headR * 0.85f, headR, 3, 9, leafBase, fruitCol)
+                        scene.addSmoothDome3D(cx + swayX * 0.2f, soilTopY + 1f, cz, headR + 4.5f, 9.5f * sc, headR + 4.5f, 2, 8, leafBase, leafLight, specular = healthySpec)
+                        for (k in 0..3) {
+                            val a = k * (PI.toFloat() * 0.5f) + 0.35f
+                            scene.addEllipsoid3D(
+                                cx + swayX * 0.22f + cos(a) * headR * 0.72f,
+                                soilTopY + 6.2f * sc,
+                                cz + sin(a) * headR * 0.72f,
+                                8.6f * sc, 5.4f * sc, 5.2f * sc, 2, 6, leafBase, leafLight, yawRad = -a
+                            )
+                        }
+                        scene.addEllipsoid3D(cx + swayX * 0.25f, soilTopY + 10.2f * sc, cz, headR, headR * 0.88f, headR, 3, 9, leafBase, fruitCol, specular = 0.42f)
                     }
                     "tomato" -> {
                         // Bamboo trellis stake + climbing vine + hanging glossy red tomatoes
                         val top = Vec3(cx + swayX, soilTopY + 40f * sc, cz + swayZ)
                         scene.addOrientedLimb(Vec3(cx - 4f, soilTopY, cz - 2f), Vec3(cx - 4f + swayX * 0.4f, soilTopY + 42f * sc, cz - 2f), 2.0f, 1.5f, 5, Color(0xFFA67B42))
                         scene.addOrientedLimb(Vec3(cx, soilTopY, cz), top, 2.8f, 1.8f, 6, leafBase)
-                        scene.addSmoothDome3D(top.x, top.y - 16f * sc, top.z, 13f * sc, 15f * sc, 13f * sc, 3, 8, leafBase, leafLight)
+                        scene.addSmoothDome3D(top.x, top.y - 16f * sc, top.z, 13f * sc, 15f * sc, 13f * sc, 3, 8, leafBase, leafLight, specular = healthySpec)
                         if (mature) {
-                            scene.addEllipsoid3D(top.x - 8f, top.y - 12f * sc, top.z + 8f, 5.4f * sc, 5.2f * sc, 5.4f * sc, 2, 6, fruitCol, Color(0xFFFF7A6B))
-                            scene.addEllipsoid3D(top.x + 8f, top.y - 15f * sc, top.z + 6f, 5.0f * sc, 4.8f * sc, 5.0f * sc, 2, 6, fruitCol, Color(0xFFFF7A6B))
-                            scene.addEllipsoid3D(top.x, top.y - 8f * sc, top.z - 8f, 4.8f * sc, 4.6f * sc, 4.8f * sc, 2, 6, fruitCol, Color(0xFFFF7A6B))
+                            for ((tx, tyOff, tz, tr) in listOf(
+                                listOf(-8f, -12f, 8f, 5.4f),
+                                listOf(8f, -15f, 6f, 5.0f),
+                                listOf(0f, -8f, -8f, 4.8f)
+                            )) {
+                                val ftx = top.x + tx
+                                val fty = top.y + tyOff * sc
+                                val ftz = top.z + tz
+                                scene.addEllipsoid3D(ftx, fty, ftz, tr * sc, (tr - 0.2f) * sc, tr * sc, 2, 6, fruitCol, Color(0xFFFF7A6B), specular = 0.7f)
+                                scene.addEllipsoid3D(ftx, fty + (tr * 0.85f) * sc, ftz, 2.2f * sc, 1.0f * sc, 2.2f * sc, 2, 5, leafBase)
+                            }
                         } else {
-                            scene.addEllipsoid3D(top.x + 6f, top.y - 12f * sc, top.z + 6f, 3.6f * sc, 3.6f * sc, 3.6f * sc, 2, 5, Color(0xFFA2D65E))
+                            scene.addEllipsoid3D(top.x + 6f, top.y - 12f * sc, top.z + 6f, 3.6f * sc, 3.6f * sc, 3.6f * sc, 2, 5, Color(0xFFA2D65E), specular = 0.35f)
                         }
                     }
                     "corn" -> {
-                        // Tall golden-tasseled 3D maize stalk with long arching leaves & golden cobs
+                        // Tall golden-tasseled 3D maize stalk with gracefully arching leaves & golden cobs
                         val stalkTop = Vec3(cx + swayX * 1.15f, soilTopY + 50f * sc, cz + swayZ)
-                        scene.addOrientedLimb(Vec3(cx, soilTopY, cz), stalkTop, 3.4f * sc, 2.2f * sc, 6, leafBase)
-                        scene.addOrientedLimb(Vec3(cx + swayX * 0.4f, soilTopY + 18f * sc, cz), Vec3(cx - 15f + swayX * 0.8f, soilTopY + 25f * sc, cz + 6f), 3.0f, 1.0f, 5, leafLight)
-                        scene.addOrientedLimb(Vec3(cx + swayX * 0.6f, soilTopY + 26f * sc, cz), Vec3(cx + 16f + swayX * 0.9f, soilTopY + 32f * sc, cz - 5f), 3.0f, 1.0f, 5, leafLight)
-                        // Tassel crown
-                        scene.addCone(stalkTop.x, stalkTop.y - 2f, stalkTop.z, 4.5f * sc, 10f * sc, 6, Color(0xFFEBD06B))
+                        scene.addOrientedLimb(Vec3(cx, soilTopY, cz), stalkTop, 3.5f * sc, 2.2f * sc, 6, leafBase)
+                        val midL = Vec3(cx - 10f + swayX * 0.7f, soilTopY + 26f * sc, cz + 4f)
+                        scene.addOrientedLimb(Vec3(cx + swayX * 0.4f, soilTopY + 18f * sc, cz), midL, 3.1f, 2.1f, 5, leafLight)
+                        scene.addOrientedLimb(midL, Vec3(cx - 18f + swayX * 0.9f, soilTopY + 21f * sc, cz + 7f), 2.1f, 0.7f, 4, leafLight)
+                        val midR = Vec3(cx + 11f + swayX * 0.8f, soilTopY + 33f * sc, cz - 3f)
+                        scene.addOrientedLimb(Vec3(cx + swayX * 0.6f, soilTopY + 26f * sc, cz), midR, 3.1f, 2.1f, 5, leafLight)
+                        scene.addOrientedLimb(midR, Vec3(cx + 19f + swayX * 1.0f, soilTopY + 27f * sc, cz - 6f), 2.1f, 0.7f, 4, leafLight)
+                        // Golden tassel crown
+                        scene.addCone(stalkTop.x, stalkTop.y - 2f, stalkTop.z, 4.8f * sc, 11f * sc, 6, Color(0xFFEBD06B))
                         if (mature) {
-                            scene.addEllipsoid3D(cx - 6f + swayX * 0.6f, soilTopY + 28f * sc, cz + 5f, 4.2f * sc, 8.2f * sc, 4.2f * sc, 3, 6, fruitCol, Color(0xFFFFE77A), yawRad = 0.25f)
-                            scene.addEllipsoid3D(cx + 6f + swayX * 0.7f, soilTopY + 34f * sc, cz + 4f, 4.0f * sc, 7.8f * sc, 4.0f * sc, 3, 6, fruitCol, Color(0xFFFFE77A), yawRad = -0.25f)
+                            scene.addEllipsoid3D(cx - 6f + swayX * 0.6f, soilTopY + 28f * sc, cz + 5f, 4.3f * sc, 8.4f * sc, 4.3f * sc, 3, 6, fruitCol, Color(0xFFFFE77A), yawRad = 0.25f, specular = 0.48f)
+                            scene.addEllipsoid3D(cx + 6f + swayX * 0.7f, soilTopY + 34f * sc, cz + 4f, 4.1f * sc, 8.0f * sc, 4.1f * sc, 3, 6, fruitCol, Color(0xFFFFE77A), yawRad = -0.25f, specular = 0.48f)
                         }
                     }
                     "strawberry" -> {
-                        // Low mounded berry bush with white blossoms & bright ruby berries
-                        scene.addSmoothDome3D(cx + swayX * 0.4f, soilTopY + 1f, cz, 15f * sc, 12f * sc, 15f * sc, 3, 8, leafBase, leafLight)
+                        // Low mounded berry bush with white blossoms, calyx caps & glossy ruby berries
+                        scene.addSmoothDome3D(cx + swayX * 0.4f, soilTopY + 1f, cz, 15.5f * sc, 12.5f * sc, 15.5f * sc, 3, 8, leafBase, leafLight, specular = healthySpec)
                         if (mature) {
                             for ((bx, by, bz) in listOf(Triple(-8f, 7f, 9f), Triple(8f, 8f, 8f), Triple(0f, 10f, -9f))) {
-                                scene.addEllipsoid3D(cx + bx * sc, soilTopY + by * sc, cz + bz * sc, 4.2f * sc, 5.2f * sc, 4.2f * sc, 2, 6, fruitCol, Color(0xFFFF7A96))
+                                val fbx = cx + bx * sc
+                                val fby = soilTopY + by * sc
+                                val fbz = cz + bz * sc
+                                scene.addEllipsoid3D(fbx, fby, fbz, 4.4f * sc, 5.4f * sc, 4.4f * sc, 2, 6, fruitCol, Color(0xFFFF85A0), specular = 0.68f)
+                                scene.addEllipsoid3D(fbx, fby + 4.4f * sc, fbz, 2.8f * sc, 1.2f * sc, 2.8f * sc, 2, 5, leafLight)
                             }
                         } else {
                             scene.addEllipsoid3D(cx - 6f, soilTopY + 11f * sc, cz + 6f, 2.8f, 2.0f, 2.8f, 2, 5, Color.White)
@@ -135,20 +161,20 @@ object Crop3DMeshBuilder {
                     }
                     "pumpkin" -> {
                         // Broad trailing vines & large plump orange ribbed 3D harvest pumpkin!
-                        scene.addSmoothDome3D(cx - 10f, soilTopY + 1f, cz + 8f, 11f * sc, 7f * sc, 10f * sc, 2, 7, leafBase, leafLight)
-                        scene.addSmoothDome3D(cx + 10f, soilTopY + 1f, cz - 7f, 10f * sc, 6f * sc, 10f * sc, 2, 7, leafBase, leafLight)
+                        scene.addSmoothDome3D(cx - 10f, soilTopY + 1f, cz + 8f, 11f * sc, 7f * sc, 10f * sc, 2, 7, leafBase, leafLight, specular = healthySpec)
+                        scene.addSmoothDome3D(cx + 10f, soilTopY + 1f, cz - 7f, 10f * sc, 6f * sc, 10f * sc, 2, 7, leafBase, leafLight, specular = healthySpec)
                         val pCol = if (mature) fruitCol else Color(0xFFA8BA4C)
                         val pr = if (mature) 15.5f * sc else 10.5f * sc
                         val pShadow = lerp(pCol, Color(0xFFA64B0C), 0.28f)
                         val pHighlight = lerp(pCol, Color(0xFFFFB259), 0.26f)
-                        scene.addEllipsoid3D(cx, soilTopY + pr * 0.68f, cz, pr, pr * 0.78f, pr, 4, 10, pShadow, pHighlight)
+                        scene.addEllipsoid3D(cx, soilTopY + pr * 0.68f, cz, pr, pr * 0.78f, pr, 4, 10, pShadow, pHighlight, specular = 0.5f)
                         // Vertical pumpkin ribbing lobes for authentic 3D silhouette
                         for (lobeIdx in 0..3) {
                             val la = lobeIdx * (PI.toFloat() * 0.25f)
                             scene.addEllipsoid3D(
                                 cx, soilTopY + pr * 0.68f, cz,
                                 pr * 1.06f, pr * 0.74f, pr * 0.56f, 3, 8,
-                                pShadow, pHighlight, yawRad = la
+                                pShadow, pHighlight, yawRad = la, specular = 0.45f
                             )
                         }
                         // Woody curling pumpkin peduncle stem
@@ -156,15 +182,15 @@ object Crop3DMeshBuilder {
                     }
                     "tea_leaf" -> {
                         // Terraced evergreen tea shrub with glossy emerald spring tips
-                        scene.addSmoothDome3D(cx + swayX * 0.4f, soilTopY + 1f, cz, 15.5f * sc, 15f * sc, 15.5f * sc, 3, 8, leafBase, leafLight)
+                        scene.addSmoothDome3D(cx + swayX * 0.4f, soilTopY + 1f, cz, 15.5f * sc, 15f * sc, 15.5f * sc, 3, 8, leafBase, leafLight, specular = 0.36f)
                         if (mature) {
-                            scene.addSmoothDome3D(cx - 5f + swayX * 0.5f, soilTopY + 13f * sc, cz + 3f, 8.5f * sc, 7f * sc, 8.5f * sc, 2, 6, leafLight, Color(0xFFA6F27E))
-                            scene.addSmoothDome3D(cx + 6f + swayX * 0.5f, soilTopY + 11f * sc, cz - 4f, 7.5f * sc, 6.5f * sc, 7.5f * sc, 2, 6, leafLight, Color(0xFFA6F27E))
+                            scene.addSmoothDome3D(cx - 5f + swayX * 0.5f, soilTopY + 13f * sc, cz + 3f, 8.5f * sc, 7f * sc, 8.5f * sc, 2, 6, leafLight, Color(0xFFA6F27E), specular = 0.42f)
+                            scene.addSmoothDome3D(cx + 6f + swayX * 0.5f, soilTopY + 11f * sc, cz - 4f, 7.5f * sc, 6.5f * sc, 7.5f * sc, 2, 6, leafLight, Color(0xFFA6F27E), specular = 0.42f)
                         }
                     }
                     "blueberry" -> {
                         // Rounded orchard berry shrub with indigo-blue blueberry clusters!
-                        scene.addSmoothDome3D(cx + swayX * 0.45f, soilTopY + 1f, cz, 15f * sc, 17f * sc, 15f * sc, 3, 8, leafBase, leafLight)
+                        scene.addSmoothDome3D(cx + swayX * 0.45f, soilTopY + 1f, cz, 15f * sc, 17f * sc, 15f * sc, 3, 8, leafBase, leafLight, specular = healthySpec)
                         if (mature) {
                             for ((bx, by, bz) in listOf(
                                 Triple(-8f, 12f, 9f),
@@ -173,7 +199,7 @@ object Crop3DMeshBuilder {
                                 Triple(-6f, 15f, -7f),
                                 Triple(7f, 11f, -8f)
                             )) {
-                                scene.addEllipsoid3D(cx + bx * sc, soilTopY + by * sc, cz + bz * sc, 3.6f * sc, 3.6f * sc, 3.6f * sc, 2, 6, fruitCol, Color(0xFF8AA8FF))
+                                scene.addEllipsoid3D(cx + bx * sc, soilTopY + by * sc, cz + bz * sc, 3.6f * sc, 3.6f * sc, 3.6f * sc, 2, 6, fruitCol, Color(0xFF8AA8FF), specular = 0.72f)
                             }
                         } else {
                             scene.addEllipsoid3D(cx - 5f, soilTopY + 14f * sc, cz + 6f, 2.4f, 2.0f, 2.4f, 2, 5, Color(0xFFFFF5E8))
@@ -181,16 +207,18 @@ object Crop3DMeshBuilder {
                         }
                     }
                     "watermelon" -> {
-                        // Broad trailing melon vines + massive striped emerald 3D watermelon!
-                        scene.addSmoothDome3D(cx - 11f, soilTopY + 1f, cz + 8f, 11f * sc, 6f * sc, 10f * sc, 2, 7, leafBase, leafLight)
-                        scene.addSmoothDome3D(cx + 11f, soilTopY + 1f, cz - 7f, 10f * sc, 5.5f * sc, 10f * sc, 2, 7, leafBase, leafLight)
-                        val mr = if (mature) 16.5f * sc else 10.5f * sc
-                        scene.addEllipsoid3D(cx, soilTopY + mr * 0.65f, cz, mr * 1.12f, mr * 0.85f, mr * 0.96f, 4, 10, Color(0xFF1F5E38), Color(0xFF56BA6F), yawRad = 0.35f)
-                        scene.addEllipsoid3D(cx, soilTopY + mr * 0.66f, cz, mr * 1.14f, mr * 0.82f, mr * 0.42f, 3, 8, Color(0xFF164729), Color(0xFF287544), yawRad = 0.35f)
-                        scene.addOrientedLimb(Vec3(cx, soilTopY + mr * 1.38f, cz), Vec3(cx + 4f, soilTopY + mr * 1.72f, cz - 2f), 2.5f, 1.4f, 4, Color(0xFF4C8036))
+                        // Broad trailing melon vines + massive striped emerald 3D watermelon with cross stripes!
+                        scene.addSmoothDome3D(cx - 11f, soilTopY + 1f, cz + 8f, 11.5f * sc, 6.2f * sc, 10.5f * sc, 2, 7, leafBase, leafLight, specular = healthySpec)
+                        scene.addSmoothDome3D(cx + 11f, soilTopY + 1f, cz - 7f, 10.5f * sc, 5.8f * sc, 10.5f * sc, 2, 7, leafBase, leafLight, specular = healthySpec)
+                        val mr = if (mature) 16.8f * sc else 10.6f * sc
+                        scene.addEllipsoid3D(cx, soilTopY + mr * 0.65f, cz, mr * 1.14f, mr * 0.86f, mr * 0.96f, 4, 10, Color(0xFF21663D), Color(0xFF5DC476), yawRad = 0.35f, specular = 0.68f)
+                        scene.addEllipsoid3D(cx, soilTopY + mr * 0.66f, cz, mr * 1.16f, mr * 0.83f, mr * 0.42f, 3, 8, Color(0xFF144226), Color(0xFF287544), yawRad = 0.35f, specular = 0.55f)
+                        scene.addEllipsoid3D(cx, soilTopY + mr * 0.66f, cz, mr * 0.42f, mr * 0.88f, mr * 0.99f, 2, 6, Color(0xFF144226), Color(0xFF287544), yawRad = 0.35f, specular = 0.55f)
+                        val stemTop = Vec3(cx + 4.5f, soilTopY + mr * 1.76f, cz - 2f)
+                        scene.addOrientedLimb(Vec3(cx, soilTopY + mr * 1.38f, cz), stemTop, 2.6f, 1.4f, 4, Color(0xFF4C8036))
                     }
                     else -> {
-                        scene.addSmoothDome3D(cx + swayX * 0.5f, soilTopY + 2f, cz, 12f * sc, 14f * sc, 12f * sc, 3, 7, leafBase, leafLight)
+                        scene.addSmoothDome3D(cx + swayX * 0.5f, soilTopY + 2f, cz, 12f * sc, 14f * sc, 12f * sc, 3, 7, leafBase, leafLight, specular = healthySpec)
                     }
                 }
 

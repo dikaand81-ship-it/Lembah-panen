@@ -34,7 +34,8 @@ sealed interface BoardUiState {
 class GameViewModel(
     private val repository: FarmSaveRepository?,
     private val localStore: LocalFarmSaveStore,
-    private val currentUserId: String?
+    private val currentUserId: String?,
+    defaultGraphicsQuality: GraphicsQuality = GraphicsQuality.BALANCED
 ) : ViewModel() {
 
     val isOfflineMode: Boolean = repository == null || currentUserId.isNullOrBlank()
@@ -49,7 +50,8 @@ class GameViewModel(
             npcs = WorldConfig.createInitialNpcs(),
             inventory = WorldConfig.createInitialInventory(),
             forageItems = WorldConfig.createDailyForageItems(1),
-            cloudSyncStatus = CloudSyncStatus.LOADING
+            cloudSyncStatus = CloudSyncStatus.LOADING,
+            graphicsQuality = defaultGraphicsQuality
         )
     )
     val state: StateFlow<GameWorldUiState> = _state.asStateFlow()
@@ -121,6 +123,17 @@ class GameViewModel(
             )
         }
         if (!nextMuted) audioEngine.playSfx(FarmSfx.UI_TAP)
+    }
+
+    fun cycleGraphicsQuality() {
+        audioEngine.playSfx(FarmSfx.UI_TAP)
+        _state.update { cur ->
+            val nextQ = cur.graphicsQuality.next()
+            cur.copy(
+                graphicsQuality = nextQ,
+                statusBanner = "Mode Grafis: ${nextQ.label}"
+            )
+        }
     }
 
     override fun onCleared() {
@@ -280,7 +293,14 @@ class GameViewModel(
         viewModelScope.launch {
             var lastNs = System.nanoTime()
             while (isActive) {
-                delay(16L) // ~60 FPS smooth physics step
+                val snap = _state.value
+                val loopDelayMs = when {
+                    snap.activeOverlay != ActiveOverlay.NONE -> 120L
+                    snap.graphicsQuality == GraphicsQuality.LOW_RAM -> 32L
+                    snap.graphicsQuality == GraphicsQuality.BALANCED -> 24L
+                    else -> 16L
+                }
+                delay(loopDelayMs)
                 val now = System.nanoTime()
                 val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0.005f, 0.05f)
                 lastNs = now
@@ -288,10 +308,10 @@ class GameViewModel(
                 val cur = _state.value
                 if (cur.loaded && cur.characterCreated) {
                     val next = physics.step(cur, dt, joyX, joyY)
-                    if (cur.inHouseRoom != next.inHouseRoom) {
+                    if (cur.currentInterior != next.currentInterior) {
                         joyX = 0f
                         joyY = 0f
-                        audioEngine.playSfx(FarmSfx.UI_TAP)
+                        audioEngine.playSfx(if (next.currentInterior == InteriorRoomType.RED_BARN || next.currentInterior == InteriorRoomType.CHICKEN_COOP) FarmSfx.ANIMAL else FarmSfx.UI_TAP)
                     }
                     _state.value = next
                     if (next.minuteOfDay >= 1440 && cur.activeOverlay == ActiveOverlay.NONE && !next.fishing.active) {
@@ -340,6 +360,23 @@ class GameViewModel(
 
     fun toggleCameraPitchPreset() {
         toggleFirstPersonMode()
+    }
+
+    fun triggerJump() {
+        val cur = _state.value
+        val jumped = physics.triggerJump(cur)
+        if (jumped !== cur) {
+            audioEngine.playSfx(FarmSfx.UI_TAP)
+            _state.value = jumped
+        }
+    }
+
+    fun toggleSprint() {
+        audioEngine.playSfx(FarmSfx.UI_TAP)
+        _state.update { cur ->
+            val next = !cur.isSprinting && cur.stamina > 5f
+            cur.copy(isSprinting = next)
+        }
     }
 
     fun onPrimaryAction() {
@@ -801,7 +838,7 @@ class GameViewModel(
         val dogTargetY = (safeY + 18f).coerceIn(WorldConfig.MOUNTAIN_MIN_Y + 12f, WorldConfig.WORLD_H - 100f)
         _state.update { cur ->
             cur.copy(
-                inHouseRoom = false,
+                currentInterior = InteriorRoomType.NONE,
                 activeOverlay = ActiveOverlay.NONE,
                 activeDialog = null,
                 fishing = FishingState(active = false),

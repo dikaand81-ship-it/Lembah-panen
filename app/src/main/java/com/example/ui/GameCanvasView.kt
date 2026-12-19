@@ -76,12 +76,13 @@ fun GameCanvasView(
         val m = state.minuteOfDay
         val isEvening = m >= 1045
 
-        if (state.inHouseRoom) {
-            // Walkable True-3D Farmhouse Interior Room (FPS eye-level or 3D cutaway!)
-            val camDist = if (state.isFirstPerson) 0f else (430f / state.cameraZoom.coerceIn(0.68f, 1.48f))
+        if (state.currentInterior != InteriorRoomType.NONE) {
+            // Walkable True-3D Building Interior Room (FPS eye-level or 3D cutaway!)
+            val baseDist = if (state.currentInterior == InteriorRoomType.RED_BARN) 490f else 445f
+            val camDist = if (state.isFirstPerson) 0f else (baseDist / state.cameraZoom.coerceIn(0.68f, 1.48f))
             val eyeTarget = if (state.isFirstPerson) {
-                val bob = state.player.stepHopZ * 0.42f
-                Vec3(state.player.x, 47f + bob, state.player.y)
+                val bob = state.player.stepHopZ * 0.56f
+                Vec3(state.player.x, 48f + bob, state.player.y)
             } else {
                 Vec3(state.cameraX, 26f, state.cameraY)
             }
@@ -93,25 +94,60 @@ fun GameCanvasView(
                 screenW = size.width,
                 screenH = size.height
             )
-            HouseRoom3DBuilder.drawHouseBackdrop(this, state)
+            if (state.currentInterior == InteriorRoomType.FARMHOUSE) {
+                HouseRoom3DBuilder.drawHouseBackdrop(this, state)
+            } else {
+                BuildingInteriors3DBuilder.drawBackdrop(this, state.currentInterior, state)
+            }
 
             val isNight = m >= 1100 || m < 350
+            val hasHearthGlow = state.currentInterior == InteriorRoomType.FARMHOUSE && state.ownedFurniture.contains("fireplace_stone")
             val scene = Scene3DCollector(
                 camera = camera,
                 sunDir = Vec3(0.40f, 0.86f, 0.34f).normalized(),
-                ambientSky = if (isNight) Color(0xFF9C846E) else Color(0xFFFFD8A8),
+                ambientSky = when {
+                    isNight && hasHearthGlow -> Color(0xFFB88862)
+                    isNight -> Color(0xFF9C846E)
+                    else -> Color(0xFFFFDFB5)
+                },
                 fogColor = if (isNight) Color(0xFF261E2B) else Color(0xFF3E291B),
                 isEvening = isEvening,
-                sunTint = if (isNight) Color(0xFFFFC97A) else Color(0xFFFFF1CE),
-                groundBounce = Color(0xFF8C5A34)
+                sunTint = when {
+                    isNight && hasHearthGlow -> Color(0xFFFFC16E)
+                    isNight -> Color(0xFFFFCC85)
+                    else -> Color(0xFFFFF4D6)
+                },
+                groundBounce = Color(0xFF945F38),
+                quality = state.graphicsQuality
             )
-            HouseRoom3DBuilder.addHouseRoom3D(
-                scene = scene,
-                state = state,
-                labelPaint = labelPaint,
-                floatPaint = floatPaint
-            )
+            if (state.currentInterior == InteriorRoomType.FARMHOUSE) {
+                HouseRoom3DBuilder.addHouseRoom3D(
+                    scene = scene,
+                    state = state,
+                    labelPaint = labelPaint,
+                    floatPaint = floatPaint
+                )
+            } else {
+                BuildingInteriors3DBuilder.addInterior3D(
+                    scene = scene,
+                    state = state,
+                    labelPaint = labelPaint,
+                    floatPaint = floatPaint
+                )
+            }
             scene.flushTo(this)
+            // Soft cozy interior edge vignette (skip full-screen radial shader on 3/4GB RAM profile)
+            if (state.graphicsQuality != GraphicsQuality.LOW_RAM) {
+                drawRect(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        colors = listOf(Color.Transparent, Color.Transparent, if (isNight) Color(0x36120B08) else Color(0x1E26160D)),
+                        center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.5f),
+                        radius = maxOf(size.width, size.height) * 0.72f
+                    ),
+                    topLeft = androidx.compose.ui.geometry.Offset.Zero,
+                    size = size
+                )
+            }
             if (state.isFirstPerson) {
                 FirstPersonViewmodelRenderer.drawFirstPersonHandsAndTool(this, state)
             }
@@ -123,7 +159,7 @@ fun GameCanvasView(
         val focusY = if (state.isFirstPerson) state.player.y else state.cameraY
         val targetGroundY = ValleyHeightfield.heightAt(focusX, focusY, state.weather, state.riverFloodLevel)
         val camDist = if (state.isFirstPerson) 0f else (640f / state.cameraZoom.coerceIn(0.68f, 1.48f))
-        val eyeHeight = if (state.isFirstPerson) 48f + state.player.stepHopZ * 0.45f else 26f
+        val eyeHeight = if (state.isFirstPerson) 48f + state.player.stepHopZ * 0.56f else 26f
 
         val camera = Camera3D(
             target = Vec3(focusX, targetGroundY + eyeHeight, focusY),
@@ -145,7 +181,7 @@ fun GameCanvasView(
             m >= 1120 -> Color(0xFF3A5288)
             m >= 970 -> Color(0xFFFFA566)
             m < 450 -> Color(0xFFFFC7A0)
-            else -> Color(0xFF8FD6FF)
+            else -> Color(0xFF8ED8FF)
         }
         val fogColor = when {
             state.weather == WeatherType.BADAI -> Color(0xFF6B7F94)
@@ -161,13 +197,13 @@ fun GameCanvasView(
             m >= 1120 -> Color(0xFF9AB8FF)
             m >= 970 -> Color(0xFFFFB266)
             m < 450 -> Color(0xFFFFD8AC)
-            else -> Color(0xFFFFF5DC)
+            else -> Color(0xFFFFF6DE)
         }
         val groundBounce = when {
             state.season == Season.DINGIN -> Color(0xFFA8C2D6)
             state.season == Season.GUGUR -> Color(0xFF8C7D3D)
             m >= 1120 -> Color(0xFF233647)
-            else -> Color(0xFF4D7339)
+            else -> Color(0xFF4F783A)
         }
 
         val scene = Scene3DCollector(
@@ -177,7 +213,8 @@ fun GameCanvasView(
             fogColor = fogColor,
             isEvening = isEvening,
             sunTint = sunTint,
-            groundBounce = groundBounce
+            groundBounce = groundBounce,
+            quality = state.graphicsQuality
         )
 
         // 3. 3D Heightfield Terrain Mesh, Sunken River Canyon, Translucent 3D Water & Pond Lilies

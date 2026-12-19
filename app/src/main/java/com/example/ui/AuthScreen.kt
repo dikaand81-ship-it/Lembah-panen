@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -24,6 +23,7 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.attemptAutoSignIn
 import com.example.data.onGoogleSignInClicked
+import com.example.data.rememberSampledDrawableBitmap
 import com.example.ui.theme.*
 
 @Composable
@@ -55,12 +55,15 @@ fun AuthScreen(
             .fillMaxSize()
             .background(DeepForest)
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_title_lembah_hero),
-            contentDescription = "Pemandangan Lembah Panen",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
+        val heroBmp = rememberSampledDrawableBitmap(R.drawable.img_title_lembah_hero, reqWidth = 960, reqHeight = 540)
+        if (heroBmp != null) {
+            Image(
+                bitmap = heroBmp,
+                contentDescription = "Pemandangan Lembah Panen",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        }
 
         // Gentle bottom-and-left dark gradient so title & wooden buttons remain crisp without obscuring the painting
         Box(

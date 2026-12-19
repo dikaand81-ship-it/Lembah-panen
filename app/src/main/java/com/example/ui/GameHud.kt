@@ -44,6 +44,8 @@ fun GameHud(
     onSelectSeed: (String) -> Unit,
     onOpenOverlay: (ActiveOverlay) -> Unit,
     onToggleSprinkler: () -> Unit = {},
+    onJump: () -> Unit = {},
+    onToggleSprint: () -> Unit = {},
     onDismissBanner: () -> Unit
 ) {
     // Auto-dismiss transient toast banner
@@ -651,7 +653,7 @@ fun GameHud(
             }
         }
 
-        // BOTTOM-RIGHT: Tas & Tactile Context Action Button
+        // BOTTOM-RIGHT: Tas, Lari (Sprint + Stamina), Lompat (Jump) & Tactile Context Action Button
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -659,49 +661,140 @@ fun GameHud(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            HudMiniShortcut(Icons.Rounded.Backpack, "Tas", "hud_bag_button") {
-                onOpenOverlay(ActiveOverlay.BAG)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Sprint toggle with slim stamina gauge (>= 48.dp touch target)
+                Surface(
+                    onClick = onToggleSprint,
+                    color = if (state.isSprinting) SunGold else CreamParchment.copy(alpha = 0.94f),
+                    shape = RoundedCornerShape(14.dp),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .size(width = 52.dp, height = 48.dp)
+                        .border(
+                            width = if (state.isSprinting) 2.dp else 1.5.dp,
+                            color = if (state.isSprinting) DeepForest else WarmTimber,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .testTag("sprint_button")
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DirectionsRun,
+                            contentDescription = "Lari",
+                            tint = if (state.isSprinting) InkBrown else WarmTimber,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Lari",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (state.isSprinting) FontWeight.Bold else FontWeight.Medium,
+                            color = InkBrown,
+                            maxLines = 1
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(DividerWood)
+                        ) {
+                            val stamFrac = (state.stamina / 100f).coerceIn(0f, 1f)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(stamFrac)
+                                    .background(if (stamFrac < 0.25f) BerryRed else MeadowGreen)
+                            )
+                        }
+                    }
+                }
+                HudMiniShortcut(Icons.Rounded.Backpack, "Tas", "hud_bag_button") {
+                    onOpenOverlay(ActiveOverlay.BAG)
+                }
             }
 
-            // Big tactile Primary Action Button
-            Surface(
-                onClick = onPrimaryAction,
-                color = MeadowGreen,
-                shape = CircleShape,
-                shadowElevation = 10.dp,
-                modifier = Modifier
-                    .size(78.dp)
-                    .border(3.dp, CreamParchment, CircleShape)
-                    .border(1.dp, DeepForest.copy(alpha = 0.55f), CircleShape)
-                    .testTag("primary_action_button")
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
+                // Jump button (>= 48.dp touch target)
+                Surface(
+                    onClick = onJump,
+                    color = CreamParchment.copy(alpha = 0.94f),
+                    shape = CircleShape,
+                    shadowElevation = 6.dp,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0xFF6BC95B), MeadowGreen, DeepForest)
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
+                        .size(54.dp)
+                        .border(2.dp, WarmTimber, CircleShape)
+                        .testTag("jump_button")
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.TouchApp,
-                            contentDescription = state.contextActionLabel,
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
+                            imageVector = Icons.Rounded.ArrowUpward,
+                            contentDescription = "Lompat",
+                            tint = WarmTimber,
+                            modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = state.contextActionLabel,
+                            text = "Lompat",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = InkBrown,
                             maxLines = 1
                         )
+                    }
+                }
+
+                // Big tactile Primary Action Button
+                Surface(
+                    onClick = onPrimaryAction,
+                    color = MeadowGreen,
+                    shape = CircleShape,
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .size(78.dp)
+                        .border(3.dp, CreamParchment, CircleShape)
+                        .border(1.dp, DeepForest.copy(alpha = 0.55f), CircleShape)
+                        .testTag("primary_action_button")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xFF6BC95B), MeadowGreen, DeepForest)
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.TouchApp,
+                                contentDescription = state.contextActionLabel,
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Text(
+                                text = state.contextActionLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -743,7 +836,16 @@ private fun ValleyMiniMap(
     state: GameWorldUiState,
     onClick: () -> Unit
 ) {
-    val region = if (state.inHouseRoom) "Dalam Rumah" else WorldConfig.regionNameAt(state.player.x, state.player.y)
+    val region = if (state.currentInterior != InteriorRoomType.NONE) {
+        state.currentInterior.displayTitle
+    } else WorldConfig.regionNameAt(state.player.x, state.player.y)
+    val riverCache = remember {
+        object {
+            var w = -1f
+            var h = -1f
+            val path = androidx.compose.ui.graphics.Path()
+        }
+    }
     Surface(
         onClick = onClick,
         color = CreamParchment.copy(alpha = 0.94f),
@@ -807,17 +909,20 @@ private fun ValleyMiniMap(
                     size = androidx.compose.ui.geometry.Size(WorldConfig.MOUNTAIN_LAKE_RX * 2f * sx, WorldConfig.MOUNTAIN_LAKE_RY * 2f * sy)
                 )
 
-                // Smooth curved winding river path (not blocky rectangles!)
-                val riverPath = androidx.compose.ui.graphics.Path().apply {
+                // Smooth curved winding river path cached per minimap size
+                if (riverCache.w != size.width || riverCache.h != size.height) {
+                    riverCache.w = size.width
+                    riverCache.h = size.height
+                    riverCache.path.reset()
                     var ry = WorldConfig.VALLEY_TOP_Y
-                    moveTo(WorldConfig.riverCenterX(ry) * sx, ry * sy)
+                    riverCache.path.moveTo(WorldConfig.riverCenterX(ry) * sx, ry * sy)
                     while (ry <= WorldConfig.WORLD_H) {
-                        lineTo(WorldConfig.riverCenterX(ry) * sx, ry * sy)
+                        riverCache.path.lineTo(WorldConfig.riverCenterX(ry) * sx, ry * sy)
                         ry += 90f
                     }
                 }
                 drawPath(
-                    riverPath,
+                    riverCache.path,
                     color = Color(0xFF3E9FD1),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(
                         width = 5.5f,
@@ -864,8 +969,11 @@ private fun ValleyMiniMap(
                 }
 
                 // Player live marker + 3D camera facing ray
-                val mapPx = if (state.inHouseRoom) WorldConfig.farmhouseDoor.first else state.player.x
-                val mapPy = if (state.inHouseRoom) WorldConfig.farmhouseDoor.second else state.player.y
+                val doorPin = if (state.currentInterior != InteriorRoomType.NONE) {
+                    WorldConfig.doorPosFor(state.currentInterior)
+                } else null
+                val mapPx = doorPin?.first ?: state.player.x
+                val mapPy = doorPin?.second ?: state.player.y
                 val px = mapPx * sx
                 val py = mapPy * sy
                 val dirX = -kotlin.math.sin(state.cameraYaw)

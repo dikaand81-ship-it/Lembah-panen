@@ -149,10 +149,12 @@ private fun FarmGameHost(
                 } else {
                     null
                 }
+                val defaultQuality = DevicePerformance.detectDefaultGraphicsQuality(app)
                 GameViewModel(
                     repository = repo,
                     localStore = localStore,
-                    currentUserId = currentUserId
+                    currentUserId = currentUserId,
+                    defaultGraphicsQuality = defaultQuality
                 )
             }
         }
@@ -217,18 +219,27 @@ private fun FarmGameHost(
 
     // Smooth Harvest Moon-style doorway iris transition for House Room, Barn, and Mine Cave!
     var renderedOverlay by remember { mutableStateOf(state.activeOverlay) }
-    var prevInHouseRoom by remember { mutableStateOf(state.inHouseRoom) }
+    var prevInterior by remember { mutableStateOf(state.currentInterior) }
     var doorTransitionLabel by remember { mutableStateOf("Memasuki Rumah Petani…") }
     var doorTransitionIcon by remember { mutableStateOf(Icons.Rounded.Home) }
     val doorCurtain = remember { Animatable(0f) }
 
-    LaunchedEffect(state.inHouseRoom) {
-        if (state.inHouseRoom != prevInHouseRoom) {
-            doorTransitionIcon = Icons.Rounded.Home
-            doorTransitionLabel = if (state.inHouseRoom) "Masuk ke Rumah Petani…" else "Keluar ke Halaman…"
-            prevInHouseRoom = state.inHouseRoom
+    LaunchedEffect(state.currentInterior) {
+        if (state.currentInterior != prevInterior) {
+            val entering = state.currentInterior != InteriorRoomType.NONE
+            val targetRoom = if (entering) state.currentInterior else prevInterior
+            doorTransitionIcon = when (targetRoom) {
+                InteriorRoomType.RED_BARN, InteriorRoomType.CHICKEN_COOP -> Icons.Rounded.Agriculture
+                else -> Icons.Rounded.Home
+            }
+            doorTransitionLabel = if (entering) {
+                "Masuk ke ${targetRoom.displayTitle}…"
+            } else {
+                "Keluar ke Lembah Panen…"
+            }
+            prevInterior = state.currentInterior
             doorCurtain.snapTo(0.95f)
-            doorCurtain.animateTo(0f, animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing))
+            doorCurtain.animateTo(0f, animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing))
         }
     }
 
@@ -277,6 +288,8 @@ private fun FarmGameHost(
                 onSelectSeed = { viewModel.selectSeed(it) },
                 onOpenOverlay = { viewModel.openOverlay(it) },
                 onToggleSprinkler = { viewModel.placeSprinklerOnTargetPlot() },
+                onJump = { viewModel.triggerJump() },
+                onToggleSprint = { viewModel.toggleSprint() },
                 onDismissBanner = { viewModel.clearBanner() }
             )
         }
@@ -408,6 +421,7 @@ private fun FarmGameHost(
                 incomingVisitsCount = incomingVisits.size,
                 onToggleCamera = { viewModel.toggleFirstPersonMode() },
                 onToggleAudio = { viewModel.toggleAudioMute() },
+                onCycleGraphicsQuality = { viewModel.cycleGraphicsQuality() },
                 onSaveNow = { viewModel.saveNowToCloud() },
                 onSleepNextDay = { viewModel.sleepNextDay() },
                 onOpenOverlay = { viewModel.openOverlay(it) },

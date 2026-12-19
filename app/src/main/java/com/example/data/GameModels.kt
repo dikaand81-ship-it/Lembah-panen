@@ -358,7 +358,7 @@ object GameCatalog {
             DailyQuestDef("q_bima_turnip", "bima", "Pak Bima", "Pesanan Lobak Segar", "turnip", 2, rewardGold = 240, rewardItemId = "seed_strawberry", rewardItemQty = 2),
             DailyQuestDef("q_sari_milk", "sari", "Ibu Sari", "Susu untuk Roti Pagi", "milk", 1, rewardGold = 280, rewardItemId = "dish_omelet", rewardItemQty = 1),
             DailyQuestDef("q_darma_wood", "darma", "Pak Darma", "Perbaikan Pagar Kandang", "wood", 5, rewardGold = 260, rewardItemId = "feed", rewardItemQty = 5),
-            DailyQuestDef("q_rina_fish", "rina", "Nenek Rina", "Ikan Sungai untuk Sup", "fish_carp", 1, rewardGold = 310, rewardItemId = "copper_ore", rewardItemQty = 2),
+            DailyQuestDef("q_rina_fish", "rina", "Rina", "Ikan Sungai untuk Sup", "fish_carp", 1, rewardGold = 310, rewardItemId = "copper_ore", rewardItemQty = 2),
             DailyQuestDef("q_tari_carrot", "tari", "Tari", "Wortel Manis Kebun", "carrot", 2, rewardGold = 270, rewardItemId = "seed_corn", rewardItemQty = 2),
             DailyQuestDef("q_bima_stone", "bima", "Pak Bima", "Batu Jalan Pasar", "stone", 5, rewardGold = 250, rewardItemId = "seed_pumpkin", rewardItemQty = 2),
             DailyQuestDef("q_sari_egg", "sari", "Ibu Sari", "Telur Segar Kue Lembah", "egg", 2, rewardGold = 290, rewardItemId = "dish_berry_pudding", rewardItemQty = 1),
@@ -625,10 +625,22 @@ data class PlayerPhysicsState(
     val facing: FacingDir = FacingDir.DOWN,
     val walkPhase: Float = 0f,
     val stepHopZ: Float = 0f,
+    val jumpVz: Float = 0f,
+    val isAirborne: Boolean = false,
     val toolSwingProgress: Float = 0f, // 0 = idle, >0..1 = swinging
     val toolSwingActive: Boolean = false,
     val blinkTimer: Float = 3f
 )
+
+enum class InteriorRoomType(val displayTitle: String) {
+    NONE(""),
+    FARMHOUSE("Dalam Rumah"),
+    RED_BARN("Kandang Ternak"),
+    CHICKEN_COOP("Kandang Ayam"),
+    BIMA_SHOP("Toko Benih"),
+    SARI_BAKERY("Warung Sari"),
+    DARMA_RANCH("Pondok Ternak")
+}
 
 enum class ActiveOverlay {
     NONE,
@@ -775,6 +787,18 @@ enum class CloudSyncStatus {
     IDLE, LOADING, SAVING, SAVED, ERROR
 }
 
+enum class GraphicsQuality(val label: String, val subtitle: String) {
+    LOW_RAM("Hemat RAM (3-4GB)", "Ringan & lancar di HP 3-4GB RAM"),
+    BALANCED("Seimbang", "Detail bagus & frame rate stabil"),
+    HIGH("HD Penuh", "Kualitas visual 3D maksimal");
+
+    fun next(): GraphicsQuality = when (this) {
+        LOW_RAM -> BALANCED
+        BALANCED -> HIGH
+        HIGH -> LOW_RAM
+    }
+}
+
 data class GameWorldUiState(
     val loaded: Boolean = false,
     val characterCreated: Boolean = false,
@@ -824,7 +848,9 @@ data class GameWorldUiState(
     val lastFestivalDayAttended: Int = 0,
     val spouseNpcId: String = "",
     val mineFloor: MineFloorState = MineFloorState(),
-    val inHouseRoom: Boolean = false,
+    val currentInterior: InteriorRoomType = InteriorRoomType.NONE,
+    val isSprinting: Boolean = false,
+    val stamina: Float = 100f,
     val savedOutsideX: Float = 440f,
     val savedOutsideY: Float = 772f,
     val lastShrineDay: Int = 0,
@@ -859,5 +885,8 @@ data class GameWorldUiState(
     val activeShopTitle: String = "Toko Benih Pak Bima",
     val activeDialog: ActiveDialog? = null,
     val cloudSyncStatus: CloudSyncStatus = CloudSyncStatus.IDLE,
-    val statusBanner: String? = null
-)
+    val statusBanner: String? = null,
+    val graphicsQuality: GraphicsQuality = GraphicsQuality.BALANCED
+) {
+    val inHouseRoom: Boolean get() = currentInterior != InteriorRoomType.NONE
+}

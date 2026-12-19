@@ -633,6 +633,8 @@ object CharacterAndAnimalRenderer {
         }
     }
 
+    private val scratchOverlayPath = Path()
+
     /**
      * Screen-space Weather Streaks (Rain, Storm, Wind Ribbons) & Time-of-Day Atmospheric Lighting!
      */
@@ -640,100 +642,187 @@ object CharacterAndAnimalRenderer {
         val w = size.width
         val h = size.height
         val t = state.worldTime
+        val m = state.minuteOfDay
+        val isLowRam = state.graphicsQuality == GraphicsQuality.LOW_RAM
+        val isBalanced = state.graphicsQuality == GraphicsQuality.BALANCED
 
-        // Slanted rain streaks in HUJAN / BADAI
+        // Dual-depth parallax slanted rain streaks + subtle rain mist in HUJAN / BADAI
         if (state.weather == WeatherType.HUJAN || state.weather == WeatherType.BADAI) {
-            val count = if (state.weather == WeatherType.BADAI) 115 else 68
-            val slant = state.windStrength * 16f + 10f
-            val speed = if (state.weather == WeatherType.BADAI) 920f else 680f
-            for (i in 0 until count) {
-                val rx = ((i * 193.7f + t * slant * 9f) % (w + 120f)) - 60f
-                val ry = ((i * 137.3f + t * speed) % (h + 120f)) - 60f
+            val isStorm = state.weather == WeatherType.BADAI
+            val slant = state.windStrength * 17f + 11f
+            // Horizon misty rain wash
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color(0x1E6C889C), Color.Transparent, Color(0x183A5266))
+                ),
+                topLeft = Offset.Zero,
+                size = Size(w, h)
+            )
+            // Far background fine droplets
+            val farCount = when {
+                isLowRam -> if (isStorm) 36 else 22
+                isBalanced -> if (isStorm) 54 else 32
+                else -> if (isStorm) 76 else 44
+            }
+            val farSpeed = if (isStorm) 740f else 540f
+            for (i in 0 until farCount) {
+                val rx = ((i * 223.1f + t * slant * 6.5f) % (w + 140f)) - 70f
+                val ry = ((i * 159.7f + t * farSpeed) % (h + 140f)) - 70f
                 drawLine(
-                    color = Color(0x88D2ECFF),
+                    color = Color(0x4CB8DCFF),
                     start = Offset(rx, ry),
-                    end = Offset(rx - slant, ry + 26f),
-                    strokeWidth = if (state.weather == WeatherType.BADAI) 2.2f else 1.6f,
+                    end = Offset(rx - slant * 0.65f, ry + 18f),
+                    strokeWidth = if (isStorm) 1.4f else 1.1f,
+                    cap = StrokeCap.Round
+                )
+            }
+            // Near crisp foreground streaks
+            val nearCount = when {
+                isLowRam -> if (isStorm) 34 else 22
+                isBalanced -> if (isStorm) 52 else 30
+                else -> if (isStorm) 72 else 42
+            }
+            val nearSpeed = if (isStorm) 1060f else 780f
+            for (i in 0 until nearCount) {
+                val rx = ((i * 193.7f + t * slant * 10.5f) % (w + 140f)) - 70f
+                val ry = ((i * 137.3f + t * nearSpeed) % (h + 140f)) - 70f
+                drawLine(
+                    color = Color(0x9AE0F4FF),
+                    start = Offset(rx, ry),
+                    end = Offset(rx - slant * 1.1f, ry + 32f),
+                    strokeWidth = if (isStorm) 2.5f else 1.8f,
                     cap = StrokeCap.Round
                 )
             }
         }
 
-        // Gently swirling winter snowflakes during Season.DINGIN!
+        // Soft glowing multi-size winter snowflakes during Season.DINGIN!
         if (state.season == Season.DINGIN) {
-            for (i in 0 until 54) {
-                val sx = ((i * 179.3f + sin(t * 1.4f + i) * 32f + t * state.windStrength * 24f) % (w + 60f) + w + 60f) % (w + 60f) - 30f
-                val sy = ((i * 127.9f + t * (62f + (i % 4) * 14f)) % (h + 60f)) - 30f
-                val sr = 2.4f + (i % 3) * 1.1f
-                drawCircle(Color(0xD8FFFFFF), sr, Offset(sx, sy))
+            val snowCount = if (isLowRam) 28 else if (isBalanced) 44 else 62
+            for (i in 0 until snowCount) {
+                val sx = ((i * 179.3f + sin(t * 1.4f + i) * 36f + t * state.windStrength * 26f) % (w + 60f) + w + 60f) % (w + 60f) - 30f
+                val sy = ((i * 127.9f + t * (54f + (i % 4) * 16f)) % (h + 60f)) - 30f
+                val sr = 2.2f + (i % 3) * 1.2f
+                if (i % 4 == 0) {
+                    drawCircle(Color(0x36FFFFFF), sr * 2.4f, Offset(sx, sy))
+                }
+                drawCircle(Color(0xE8FFFFFF), sr, Offset(sx, sy))
             }
         }
 
         // Drifting Sakura blossom petals (Season.SEMI) & Autumn maple leaves (Season.GUGUR)
         if ((state.season == Season.SEMI || state.season == Season.GUGUR) && state.weather != WeatherType.BADAI) {
             val isSpring = state.season == Season.SEMI
-            val count = 24
-            for (i in 0 until count) {
+            val petalCount = if (isLowRam) 12 else if (isBalanced) 18 else 26
+            for (i in 0 until petalCount) {
                 val px = ((i * 211.7f + sin(t * 1.2f + i * 0.8f) * 36f + t * (28f + state.windStrength * 44f)) % (w + 80f) + w + 80f) % (w + 80f) - 40f
                 val py = ((i * 149.3f + t * (36f + (i % 3) * 12f)) % (h + 80f)) - 40f
                 val col = if (isSpring) {
-                    if (i % 2 == 0) Color(0xBBFFB8D2) else Color(0xAAFFE3EE)
+                    if (i % 2 == 0) Color(0xC8FFB8D2) else Color(0xB8FFE6F0)
                 } else {
-                    if (i % 2 == 0) Color(0xCCE67E22) else Color(0xCCF5B041)
+                    if (i % 2 == 0) Color(0xD8E67E22) else Color(0xD8F5B041)
                 }
-                val pw = if (isSpring) 6.5f else 8.5f
-                val ph = if (isSpring) 4.2f else 5.4f
+                val pw = if (isSpring) 7f else 9.5f
+                val ph = if (isSpring) 4.4f else 5.8f
                 drawOval(col, Offset(px, py), Size(pw, ph))
             }
         }
 
         // Translucent swirling wind ribbons in BERANGIN / BADAI
         if (state.weather == WeatherType.BERANGIN || state.weather == WeatherType.BADAI) {
-            for (i in 0..5) {
-                val wx = ((i * 290f + t * (210f + state.windStrength * 90f)) % (w + 260f)) - 130f
-                val wy = (i * 115f + 60f) % h
-                val ribbon = Path().apply {
-                    moveTo(wx, wy)
-                    quadraticTo(wx + 45f, wy - 12f, wx + 92f, wy + 2f)
-                }
-                drawPath(ribbon, Color.White.copy(alpha = 0.24f), style = Stroke(2.2f, cap = StrokeCap.Round))
+            val windCount = if (isLowRam) 3 else 6
+            for (i in 0..windCount) {
+                val wx = ((i * 270f + t * (220f + state.windStrength * 95f)) % (w + 260f)) - 130f
+                val wy = (i * 110f + 54f) % h
+                scratchOverlayPath.reset()
+                scratchOverlayPath.moveTo(wx, wy)
+                scratchOverlayPath.quadraticTo(wx + 48f, wy - 14f, wx + 98f, wy + 2f)
+                drawPath(scratchOverlayPath, Color.White.copy(alpha = 0.28f), style = Stroke(2.4f, cap = StrokeCap.Round))
             }
         }
 
-        // Subtle warm 3D atmospheric sunbeam rays on sunny mornings & afternoons
-        if (state.weather == WeatherType.CERAH && state.minuteOfDay in 410..1020) {
-            for (r in 0..2) {
-                val beamX = w * (0.14f + r * 0.28f) + sin(t * 0.35f + r) * 18f
-                val beam = Path().apply {
-                    moveTo(beamX, 0f)
-                    lineTo(beamX + 110f, 0f)
-                    lineTo(beamX + 260f, h)
-                    lineTo(beamX + 115f, h)
-                    close()
-                }
-                drawPath(
-                    beam,
-                    brush = Brush.verticalGradient(
-                        listOf(Color(0x16FFF6C4), Color.Transparent),
-                        startY = 0f,
-                        endY = h * 0.85f
-                    )
+        // Directional FPS Solar Bloom + Optical Lens Flare Ghosts when facing sun on CERAH days!
+        if (state.weather == WeatherType.CERAH && m in 390..1080) {
+            val dayFrac = ((m - 360f) / 840f).coerceIn(0f, 1f)
+            val sunAzimuth = -0.9f + dayFrac * 1.8f - state.cameraYaw
+            val facingSun = cos(sunAzimuth)
+            if (facingSun > 0.32f) {
+                val flareStrength = ((facingSun - 0.32f) / 0.68f).coerceIn(0f, 1f)
+                val sunX = w * 0.5f + sin(sunAzimuth) * w * 0.46f
+                val horizonApprox = if (state.isFirstPerson) h * 0.46f else h * 0.22f
+                val sunY = (horizonApprox - sin(dayFrac * PI.toFloat()) * (horizonApprox * 0.72f) - 14f).coerceIn(-40f, h * 0.55f)
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                val bloomCol = if (m >= 970 || m < 440) Color(0xFFFFB266) else Color(0xFFFFF4BD)
+
+                // Wide golden atmospheric bloom aura
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(bloomCol.copy(alpha = 0.26f * flareStrength), bloomCol.copy(alpha = 0.08f * flareStrength), Color.Transparent),
+                        Offset(sunX, sunY),
+                        w * 0.36f
+                    ),
+                    radius = w * 0.36f,
+                    center = Offset(sunX, sunY)
                 )
+
+                // Soft optical lens-flare bokeh discs aligned along the sun -> screen-center axis
+                val flareSpecs = listOf(
+                    Triple(0.32f, 22f, Color(0x42FFF6BA)),
+                    Triple(0.65f, 38f, Color(0x2EFFD88A)),
+                    Triple(1.18f, 16f, Color(0x30A6E8FF)),
+                    Triple(1.48f, 46f, Color(0x24FFE099)),
+                    Triple(1.78f, 24f, Color(0x28FFD4B8))
+                )
+                for ((stepFrac, rBase, fCol) in flareSpecs) {
+                    val fx = sunX + (cx - sunX) * stepFrac
+                    val fy = sunY + (cy - sunY) * stepFrac
+                    val rad = rBase * (0.75f + 0.35f * flareStrength)
+                    drawCircle(
+                        color = fCol.copy(alpha = fCol.alpha * flareStrength),
+                        radius = rad,
+                        center = Offset(fx, fy)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.14f * flareStrength),
+                        radius = rad,
+                        center = Offset(fx, fy),
+                        style = Stroke(1.3f)
+                    )
+                }
+            } else if (!isLowRam) {
+                // Warm oblique morning/afternoon god-ray beams when sun is angled across the sky
+                for (r in 0..2) {
+                    val beamX = w * (0.14f + r * 0.28f) + sin(t * 0.35f + r) * 18f
+                    scratchOverlayPath.reset()
+                    scratchOverlayPath.moveTo(beamX, 0f)
+                    scratchOverlayPath.lineTo(beamX + 115f, 0f)
+                    scratchOverlayPath.lineTo(beamX + 268f, h)
+                    scratchOverlayPath.lineTo(beamX + 118f, h)
+                    scratchOverlayPath.close()
+                    drawPath(
+                        scratchOverlayPath,
+                        brush = Brush.verticalGradient(
+                            listOf(Color(0x18FFF6C4), Color.Transparent),
+                            startY = 0f,
+                            endY = h * 0.85f
+                        )
+                    )
+                }
             }
         }
 
         // Time-of-day atmospheric color grading (Dawn -> Bright Day -> Warm Golden Sunset -> Cozy Starry Night)
-        val m = state.minuteOfDay
         val tintColor = when {
-            m < 450 -> Color(0x24FFB770) // Soft golden dawn
-            m < 960 -> Color.Transparent  // Crisp daylight
-            m < 1140 -> {
-                val frac = (m - 960) / 180f
-                Color(0xFFFF8C42).copy(alpha = frac * 0.22f) // Warm golden sunset
+            m < 450 -> Color(0x26FFB770) // Soft rose-gold dawn
+            m < 950 -> Color.Transparent  // Crisp bright daylight
+            m < 1135 -> {
+                val frac = (m - 950) / 185f
+                Color(0xFFFF8C42).copy(alpha = frac * 0.24f) // Warm golden-hour sunset
             }
             else -> {
-                val frac = ((m - 1140) / 180f).coerceIn(0f, 1f)
-                lerp(Color(0x36FF8C42), Color(0x6418294A), frac) // Cozy evening dusk
+                val frac = ((m - 1135) / 180f).coerceIn(0f, 1f)
+                lerp(Color(0x38FF8C42), Color(0x6218294A), frac) // Cozy evening dusk
             }
         }
         if (tintColor != Color.Transparent) {
@@ -742,37 +831,36 @@ object CharacterAndAnimalRenderer {
 
         // Soft glowing fireflies drifting across screen at dusk/night!
         if (m >= 1040 && state.weather != WeatherType.BADAI) {
-            for (f in 0..16) {
+            val fireflyCount = if (isLowRam) 8 else if (isBalanced) 12 else 17
+            for (f in 0..fireflyCount) {
                 val fx = ((f * 173f + sin(t * 0.9f + f * 1.4f) * 48f) % w + w) % w
                 val fy = ((f * 119f + cos(t * 1.1f + f * 1.8f) * 38f) % h + h) % h
                 val glow = 0.35f + 0.65f * abs(sin(t * 2.8f + f))
-                drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0x66FFF08A).copy(alpha = glow * 0.55f), Color.Transparent), Offset(fx, fy), 16f),
-                    radius = 16f,
-                    center = Offset(fx, fy)
-                )
-                drawCircle(Color(0xFFFFFAAD).copy(alpha = glow), 3.2f, Offset(fx, fy))
+                drawCircle(Color(0x36FFF08A).copy(alpha = glow * 0.32f), 14f, Offset(fx, fy))
+                drawCircle(Color(0xFFFFFAAD).copy(alpha = glow), 3.3f, Offset(fx, fy))
             }
         }
 
         // Storm cloud cool dim & occasional lightning flash
         if (state.weather == WeatherType.BADAI) {
-            drawRect(Color(0x281B2A3D), Offset.Zero, Size(w, h))
+            drawRect(Color(0x2A1B2A3D), Offset.Zero, Size(w, h))
         }
         if (state.lightningFlash > 0.01f) {
             drawRect(Color.White.copy(alpha = state.lightningFlash * 0.48f), Offset.Zero, Size(w, h))
         }
 
-        // Soft cinematic edge vignette framing the 3D scene while keeping playfield crisp
-        val vigColor = if (m >= 1120 || state.weather == WeatherType.BADAI) Color(0x360C1628) else Color(0x2026190E)
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(Color.Transparent, Color.Transparent, vigColor),
-                center = Offset(w * 0.5f, h * 0.5f),
-                radius = maxOf(w, h) * 0.72f
-            ),
-            topLeft = Offset.Zero,
-            size = Size(w, h)
-        )
+        // Soft cinematic edge vignette framing the 3D scene while keeping center crystal crisp
+        if (!isLowRam) {
+            val vigColor = if (m >= 1120 || state.weather == WeatherType.BADAI) Color(0x3C0C1628) else Color(0x2226190E)
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.Transparent, Color.Transparent, vigColor),
+                    center = Offset(w * 0.5f, h * 0.5f),
+                    radius = maxOf(w, h) * 0.72f
+                ),
+                topLeft = Offset.Zero,
+                size = Size(w, h)
+            )
+        }
     }
 }

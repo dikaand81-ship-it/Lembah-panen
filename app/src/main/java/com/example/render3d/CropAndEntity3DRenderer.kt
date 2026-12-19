@@ -24,6 +24,9 @@ import kotlin.math.*
  */
 object CropAndEntity3DRenderer {
 
+    private val fishingLineScratch = Path()
+    private val heartPathScratch = Path()
+
     fun addFarmFieldAndPlots3D(scene: Scene3DCollector, state: GameWorldUiState) {
         val cam = scene.camera
         val ox = WorldConfig.FARM_ORIGIN_X
@@ -33,8 +36,9 @@ object CropAndEntity3DRenderer {
         val fcx = ox + fw * 0.5f
         val fcz = oz + fh * 0.5f
 
-        // Skip entire farm terrace if camera is far across the valley
-        if (hypot(fcx - cam.target.x, fcz - cam.target.z) > 1950f) return
+        // Skip entire farm terrace if camera is far or looking away
+        val farmRange = if (scene.isLowRam) 1420f else 1850f
+        if (!cam.isVisibleXZ(fcx, fcz, farmRange, 360f)) return
 
         val baseH = 7f
         val isRaining = state.weather == WeatherType.HUJAN || state.weather == WeatherType.BADAI
@@ -98,9 +102,11 @@ object CropAndEntity3DRenderer {
         val targetPlot = WorldConfig.findPlotAt(tx, tz) ?: WorldConfig.findPlotAt(state.player.x, state.player.y)
 
         // 2. Render each visible 3D Soil Bed Mound Prism!
+        val plotMaxDist = if (scene.isLowRam) 920f else if (scene.quality == GraphicsQuality.BALANCED) 1140f else 1340f
+        val furrowDepthLimit = if (scene.isLowRam) 480f else 740f
         for (plot in state.plots) {
             val (cx, cz) = WorldConfig.plotCenter(plot.col, plot.row)
-            if (hypot(cx - cam.target.x, cz - cam.target.z) > 1380f) continue
+            if (!cam.isVisibleXZ(cx, cz, plotMaxDist, 60f)) continue
 
             val half = WorldConfig.PLOT_SIZE * 0.5f - 4.5f
             val isTarget = targetPlot != null && targetPlot.first == plot.col && targetPlot.second == plot.row
@@ -128,14 +134,14 @@ object CropAndEntity3DRenderer {
                     bevel = 9.5f,
                     sideColor = sideSoil,
                     topColor = topSoil,
-                    stroke = Color(0x28241408),
+                    stroke = if (scene.isLowRam) null else Color(0x28241408),
                     depthBias = 16f
                 )
 
                 // Project 3D furrow ridges, compaction tracks, moisture sheen, rain puddles & dry cracks onto top face!
                 val topY = baseH + 0.6f + moundH + 0.3f
                 val pCenter = cam.project(cx, topY, cz)
-                if (pCenter != null) {
+                if (pCenter != null && (pCenter.depth < furrowDepthLimit || puddle > 0.06f || plot.fertilized)) {
                     val furrowL0 = cam.project(cx - half + 6f, topY, cz - 14f)
                     val furrowR0 = cam.project(cx + half - 6f, topY, cz - 14f)
                     val furrowL1 = cam.project(cx - half + 6f, topY, cz)
@@ -229,7 +235,7 @@ object CropAndEntity3DRenderer {
                     cz = cz,
                     rx = half * 0.94f,
                     rz = half * 0.94f,
-                    segments = 12,
+                    segments = scene.lodSegs(12),
                     color = patchColor,
                     stroke = null,
                     depthBias = 26f
@@ -313,11 +319,20 @@ object CropAndEntity3DRenderer {
         val cam = scene.camera
         val t = state.worldTime
         val weather = state.weather
-        val spacing = 190f
-        val startX = ((cam.target.x - 860f) / spacing).toInt() * spacing
-        val endX = cam.target.x + 860f
-        val startZ = ((cam.target.z - 860f) / spacing).toInt() * spacing
-        val endZ = cam.target.z + 860f
+        val spacing = when (scene.quality) {
+            GraphicsQuality.LOW_RAM -> 265f
+            GraphicsQuality.BALANCED -> 215f
+            GraphicsQuality.HIGH -> 190f
+        }
+        val range = when (scene.quality) {
+            GraphicsQuality.LOW_RAM -> 620f
+            GraphicsQuality.BALANCED -> 760f
+            GraphicsQuality.HIGH -> 860f
+        }
+        val startX = ((cam.target.x - range) / spacing).toInt() * spacing
+        val endX = cam.target.x + range
+        val startZ = ((cam.target.z - range) / spacing).toInt() * spacing
+        val endZ = cam.target.z + range
 
         var gx = startX.coerceAtLeast(120f)
         while (gx <= endX.coerceAtMost(WorldConfig.WORLD_W - 120f)) {
@@ -326,6 +341,10 @@ object CropAndEntity3DRenderer {
                 val hash = abs((gx.toInt() * 73856093) xor (gz.toInt() * 19349663))
                 val wx = gx + ((hash % 110) - 55)
                 val wz = gz + (((hash / 113) % 110) - 55)
+                if (!cam.isVisibleXZ(wx, wz, range + 40f, 70f)) {
+                    gz += spacing
+                    continue
+                }
 
                 // Keep meadow wildflowers off river, pond, mountain lake, farm plots, and plaza cobblestones
                 val inFarm = wx in (WorldConfig.FARM_ORIGIN_X - 40f)..(WorldConfig.FARM_ORIGIN_X + WorldConfig.PLOT_COLS * WorldConfig.PLOT_SIZE + 40f) &&
@@ -386,7 +405,8 @@ object CropAndEntity3DRenderer {
 
         // Drifting golden meadow sunbeam pollen motes on clear sunny days
         if (weather == WeatherType.CERAH && state.minuteOfDay in 410..1040) {
-            for (mIdx in 0..11) {
+            val moteMax = if (scene.isLowRam) 5 else 11
+            for (mIdx in 0..moteMax) {
                 val mx = cam.target.x + sin(t * 0.42f + mIdx * 1.7f) * 380f
                 val mz = cam.target.z + cos(t * 0.38f + mIdx * 2.3f) * 340f
                 val gy = ValleyHeightfield.heightAt(mx, mz, weather)
@@ -402,7 +422,8 @@ object CropAndEntity3DRenderer {
 
         // Fluttering 3D Butterflies on clear/cloudy sunny days!
         if (weather != WeatherType.HUJAN && weather != WeatherType.BADAI && state.minuteOfDay < 1090) {
-            for (i in 0..7) {
+            val bflyMax = if (scene.isLowRam) 3 else 7
+            for (i in 0..bflyMax) {
                 val bx = cam.target.x + sin(t * 0.55f + i * 2.1f) * 420f + cos(i * 4.3f) * 180f
                 val bz = cam.target.z + cos(t * 0.48f + i * 1.7f) * 340f + sin(i * 3.1f) * 140f
                 val gy = ValleyHeightfield.heightAt(bx, bz, weather)
@@ -434,11 +455,14 @@ object CropAndEntity3DRenderer {
         val weather = state.weather
         val t = state.worldTime
 
+        val entityMaxDist = if (scene.isLowRam) 1050f else if (scene.quality == GraphicsQuality.BALANCED) 1280f else 1520f
+
         // 1. True-3D Botanical Crops & Weeds anchored onto the top of each 3D raised soil mound!
+        val cropMaxDist = if (scene.isLowRam) 920f else 1320f
         for (plot in state.plots) {
             if (plot.cropId.isEmpty() && !plot.hasWeed) continue
             val (cx, cz) = WorldConfig.plotCenter(plot.col, plot.row)
-            if (hypot(cx - cam.target.x, cz - cam.target.z) > 1350f) continue
+            if (!cam.isVisibleXZ(cx, cz, cropMaxDist, 60f)) continue
 
             val soilTopY = 7f + (if (plot.tilled) 7.1f else 1.2f)
             Crop3DMeshBuilder.addCropOrWeed3D(
@@ -453,7 +477,7 @@ object CropAndEntity3DRenderer {
 
         // 1a. Wild 3D Forageables (Jamur Hutan, Beri Liar, Herbal Gunung) with soft glow aura!
         for (forage in state.forageItems) {
-            if (hypot(forage.x - cam.target.x, forage.y - cam.target.z) > 1450f) continue
+            if (!cam.isVisibleXZ(forage.x, forage.y, entityMaxDist, 50f)) continue
             val gy = ValleyHeightfield.heightAt(forage.x, forage.y, weather, state.riverFloodLevel)
             val bob = sin(t * 2.8f + forage.x * 0.02f) * 2.6f
             val shadow = cam.project(forage.x, gy + 0.6f, forage.y)
@@ -473,7 +497,7 @@ object CropAndEntity3DRenderer {
         if (state.weather == WeatherType.HUJAN || state.weather == WeatherType.BADAI) {
             val mudCx = WorldConfig.pigPenRect.center.x
             val mudCz = WorldConfig.pigPenRect.center.y
-            if (hypot(mudCx - cam.target.x, mudCz - cam.target.z) < 1600f) {
+            if (cam.isVisibleXZ(mudCx, mudCz, entityMaxDist, 140f)) {
                 val mgy = ValleyHeightfield.heightAt(mudCx, mudCz, weather, state.riverFloodLevel) + 0.8f
                 val mProj = cam.project(mudCx, mgy, mudCz)
                 if (mProj != null) {
@@ -488,7 +512,7 @@ object CropAndEntity3DRenderer {
 
         // 2. True-3D Articulated Livestock (Chickens, Cows, Pigs) + Emote Bubbles!
         for (animal in state.animals) {
-            if (hypot(animal.x - cam.target.x, animal.y - cam.target.z) > 1600f) continue
+            if (!cam.isVisibleXZ(animal.x, animal.y, entityMaxDist, 80f)) continue
             val gy = ValleyHeightfield.heightAt(animal.x, animal.y, weather, state.riverFloodLevel)
             val proj = cam.project(animal.x, gy, animal.y) ?: continue
             if (proj.sx < -100f || proj.sx > cam.screenW + 100f || proj.sy < -120f || proj.sy > cam.screenH + 120f) continue
@@ -528,7 +552,7 @@ object CropAndEntity3DRenderer {
         }
 
         // 2b. Loyal 3D Pet Dog Companion ("Pipo") + Nameplate!
-        if (hypot(state.dogX - cam.target.x, state.dogY - cam.target.z) < 1650f) {
+        if (cam.isVisibleXZ(state.dogX, state.dogY, entityMaxDist + 100f, 80f)) {
             val dogGy = ValleyHeightfield.heightAt(state.dogX, state.dogY, weather, state.riverFloodLevel)
             val dogProj = cam.project(state.dogX, dogGy, state.dogY)
             if (dogProj != null && dogProj.sx in -100f..(cam.screenW + 100f)) {
@@ -556,7 +580,7 @@ object CropAndEntity3DRenderer {
 
         // 3. True-3D Articulated Villager NPCs + Floating Shopkeeper Sign Badges & Nameplates!
         for (npc in state.npcs) {
-            if (hypot(npc.x - cam.target.x, npc.y - cam.target.z) > 1750f) continue
+            if (!cam.isVisibleXZ(npc.x, npc.y, entityMaxDist + 180f, 90f)) continue
             val gy = ValleyHeightfield.heightAt(npc.x, npc.y, weather, state.riverFloodLevel)
             val proj = cam.project(npc.x, gy, npc.y) ?: continue
             if (proj.sx < -120f || proj.sx > cam.screenW + 120f || proj.sy < -160f || proj.sy > cam.screenH + 120f) continue
@@ -650,12 +674,12 @@ object CropAndEntity3DRenderer {
             val bobProj = cam.project(state.fishing.bobberX, waterY + bobDip, state.fishing.bobberY)
             if (rodTip != null && bobProj != null) {
                 scene.addCustom(minOf(rodTip.depth, bobProj.depth) - 10f) {
-                    val mid = Offset((rodTip.sx + bobProj.sx) * 0.5f, (rodTip.sy + bobProj.sy) * 0.5f + 16f)
-                    val line = Path().apply {
-                        moveTo(rodTip.sx, rodTip.sy)
-                        quadraticTo(mid.x, mid.y, bobProj.sx, bobProj.sy)
-                    }
-                    drawPath(line, Color(0xEEFFFFFF), style = Stroke(width = 1.8f))
+                    val midX = (rodTip.sx + bobProj.sx) * 0.5f
+                    val midY = (rodTip.sy + bobProj.sy) * 0.5f + 16f
+                    fishingLineScratch.reset()
+                    fishingLineScratch.moveTo(rodTip.sx, rodTip.sy)
+                    fishingLineScratch.quadraticTo(midX, midY, bobProj.sx, bobProj.sy)
+                    drawPath(fishingLineScratch, Color(0xEEFFFFFF), style = Stroke(width = 1.8f))
                     val bs = bobProj.perspScale
                     drawCircle(Color(0xFFE53935), 7f * bs, Offset(bobProj.sx, bobProj.sy - 2f * bs))
                     drawCircle(Color.White, 5f * bs, Offset(bobProj.sx, bobProj.sy + 2f * bs))
@@ -665,6 +689,7 @@ object CropAndEntity3DRenderer {
 
         // 6. Bouncing 3D Feed Pellets with ground contact shadows
         for (pellet in state.feedPellets) {
+            if (!cam.isVisibleXZ(pellet.x, pellet.y, entityMaxDist, 40f)) continue
             val gy = ValleyHeightfield.heightAt(pellet.x, pellet.y, weather, state.riverFloodLevel)
             val shadow = cam.project(pellet.x, gy + 0.5f, pellet.y)
             val body = cam.project(pellet.x, gy + pellet.z + 3f, pellet.y) ?: continue
@@ -680,6 +705,7 @@ object CropAndEntity3DRenderer {
 
         // 7. Bouncing 3D Harvest Drops swooping toward the farmer!
         for (drop in state.droppedItems) {
+            if (!cam.isVisibleXZ(drop.x, drop.y, entityMaxDist, 50f)) continue
             val gy = ValleyHeightfield.heightAt(drop.x, drop.y, weather, state.riverFloodLevel)
             val shadow = cam.project(drop.x, gy + 0.5f, drop.y)
             val body = cam.project(drop.x, gy + drop.z + 10f, drop.y) ?: continue
@@ -696,6 +722,7 @@ object CropAndEntity3DRenderer {
 
         // 8. True 3D Physics Particles (chimney smoke, soil clods, water arcs, hearts, petals, splash rings)
         for (pt in state.particles) {
+            if (!cam.isVisibleXZ(pt.x, pt.y, entityMaxDist, 50f)) continue
             val gy = if (pt.kind == ParticleKind.SPLASH_RING) {
                 if (WorldConfig.isInsideMountainLake(pt.x, pt.y)) 123.5f else -7.0f + state.riverFloodLevel * 6.0f
             } else {
@@ -721,13 +748,12 @@ object CropAndEntity3DRenderer {
                         val c = pt.color.copy(alpha = alpha)
                         drawCircle(c, r * 0.55f, Offset(proj.sx - r * 0.35f, proj.sy - r * 0.2f))
                         drawCircle(c, r * 0.55f, Offset(proj.sx + r * 0.35f, proj.sy - r * 0.2f))
-                        val hp = Path().apply {
-                            moveTo(proj.sx - r * 0.85f, proj.sy)
-                            lineTo(proj.sx, proj.sy + r * 0.95f)
-                            lineTo(proj.sx + r * 0.85f, proj.sy)
-                            close()
-                        }
-                        drawPath(hp, c)
+                        heartPathScratch.reset()
+                        heartPathScratch.moveTo(proj.sx - r * 0.85f, proj.sy)
+                        heartPathScratch.lineTo(proj.sx, proj.sy + r * 0.95f)
+                        heartPathScratch.lineTo(proj.sx + r * 0.85f, proj.sy)
+                        heartPathScratch.close()
+                        drawPath(heartPathScratch, c)
                     }
                     ParticleKind.LEAF_BLOSSOM -> {
                         drawOval(
@@ -758,7 +784,11 @@ object CropAndEntity3DRenderer {
 
         // 10. 3D Rain Ground Splashes across the valley during rain & storms!
         if (weather == WeatherType.HUJAN || weather == WeatherType.BADAI) {
-            val count = if (weather == WeatherType.BADAI) 22 else 14
+            val count = if (scene.isLowRam) {
+                if (weather == WeatherType.BADAI) 10 else 6
+            } else {
+                if (weather == WeatherType.BADAI) 22 else 14
+            }
             for (i in 0 until count) {
                 val seed = i * 97 + ((t * 3.2f).toInt()) * 31
                 val rx = cam.target.x + (((seed * 73856093) % 1100) - 550)
@@ -773,7 +803,7 @@ object CropAndEntity3DRenderer {
                     cz = rz,
                     innerR = rad,
                     outerR = rad + 2.5f,
-                    segments = 8,
+                    segments = scene.lodSegs(8),
                     color = Color(0xFFD6F4FF).copy(alpha = alpha),
                     unlit = true,
                     depthBias = 4f
@@ -784,7 +814,8 @@ object CropAndEntity3DRenderer {
         // 11. Glowing Evening 3D Fireflies floating gently across the valley!
         if (state.minuteOfDay >= 1020 && weather != WeatherType.BADAI) {
             val duskAlpha = ((state.minuteOfDay - 1020) / 80f).coerceIn(0.25f, 1f)
-            for (i in 0..13) {
+            val fireflyMax = if (scene.isLowRam) 6 else 13
+            for (i in 0..fireflyMax) {
                 val fx = cam.target.x + sin(t * 0.42f + i * 1.9f) * 440f + cos(i * 3.1f) * 210f
                 val fz = cam.target.z + cos(t * 0.36f + i * 2.3f) * 340f + sin(i * 2.7f) * 180f
                 val gy = ValleyHeightfield.heightAt(fx, fz, weather, state.riverFloodLevel)
@@ -801,7 +832,7 @@ object CropAndEntity3DRenderer {
 
         // 12. Subtle 3D Label on Artisan Craft Station near Barn
         val (ax, az) = WorldConfig.artisanStationPos
-        if (hypot(ax - cam.target.x, az - cam.target.z) < 950f) {
+        if (cam.isVisibleXZ(ax, az, 950f, 80f)) {
             val aGy = ValleyHeightfield.heightAt(ax, az, weather, state.riverFloodLevel)
             val ap = cam.project(ax, aGy + 54f, az)
             if (ap != null) {

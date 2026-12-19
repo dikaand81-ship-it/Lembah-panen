@@ -22,20 +22,20 @@ object WorldConfig {
     const val FARM_ORIGIN_X = 280f
     const val FARM_ORIGIN_Y = 960f
 
-    // --- WEST-NORTH: Farmer's Homestead ---
-    val farmhouseRect = Rect(310f, 520f, 570f, 725f)
+    // --- WEST-NORTH: Farmer's Homestead (Scaled realistically vs player height ~70f) ---
+    val farmhouseRect = Rect(270f, 475f, 610f, 725f)
     val farmhouseDoor = Pair(440f, 748f)
-    val kitchenHearthPos = Pair(645f, 695f)
-    val shippingBinPos = Pair(735f, 718f)
+    val kitchenHearthPos = Pair(668f, 695f)
+    val shippingBinPos = Pair(762f, 718f)
     val gardenWellPos = Pair(195f, 825f)
     val scarecrowPos = Pair(1108f, 1085f)
 
     // --- CENTER-WEST: Grand Livestock Pasture & Northern Mine ---
-    val redBarnRect = Rect(1420f, 555f, 1690f, 745f)
-    val barnDoorPos = Pair(1555f, 758f)
-    val artisanStationPos = Pair(1735f, 795f)        // 3D Artisan Cheese/Mayo/Loom/Tea Station!
-    val chickenCoopRect = Rect(1775f, 590f, 1975f, 740f)
-    val chickenCoopDoorPos = Pair(1875f, 745f)
+    val redBarnRect = Rect(1390f, 515f, 1720f, 745f)
+    val barnDoorPos = Pair(1555f, 760f)
+    val chickenCoopRect = Rect(1785f, 565f, 2025f, 740f)
+    val chickenCoopDoorPos = Pair(1905f, 755f)
+    val artisanStationPos = Pair(2095f, 795f)        // 3D Artisan Cheese/Mayo/Loom/Tea Station!
     val pigPenRect = Rect(1450f, 1340f, 1790f, 1595f) // Walkable mud wallow pen
     val pastureBounds = Rect(1360f, 765f, 2240f, 1650f)
     val mineEntrancePos = Pair(2080f, 472f)            // 3D Northern Hilltop Mine Shaft!
@@ -46,12 +46,15 @@ object WorldConfig {
     const val POND_RY = 155f
     val pondDockRect = Rect(930f, 2375f, 1065f, 2445f)
 
-    // --- EAST SIDE: Bustling Village Square & Shops ---
-    val bimaShopRect = Rect(3240f, 780f, 3480f, 955f)
-    val sariBakeryRect = Rect(3640f, 790f, 3875f, 960f)
-    val darmaRanchRect = Rect(3610f, 1545f, 3860f, 1720f)
+    // --- EAST SIDE: Bustling Village Square & Enterable Shops ---
+    val bimaShopRect = Rect(3170f, 755f, 3460f, 965f)
+    val bimaShopDoor = Pair(3315f, 982f)
+    val sariBakeryRect = Rect(3590f, 755f, 3880f, 965f)
+    val sariBakeryDoor = Pair(3735f, 982f)
+    val darmaRanchRect = Rect(3610f, 1525f, 3910f, 1740f)
+    val darmaRanchDoor = Pair(3760f, 1756f)
     val villageFountainPos = Pair(3520f, 1260f)
-    val noticeboardPos = Pair(3265f, 1135f)
+    val noticeboardPos = Pair(3175f, 1110f)
 
     // --- FAR-EAST: Scenic Overlook, Sakura Gazebo & Towering Alpine Mountains ---
     val eastGazeboRect = Rect(4480f, 1120f, 4710f, 1310f)
@@ -87,18 +90,23 @@ object WorldConfig {
     data class RockProp(val x: Float, val y: Float, val radius: Float, val mossy: Boolean)
     data class LampPost(val x: Float, val y: Float)
 
+    // Every lamp post sits cleanly on road shoulders or outside the Bundaran outer curb (r=292f) — zero blocking!
     val lampPosts: List<LampPost> = listOf(
-        LampPost(600f, 810f),
-        LampPost(1300f, 980f),
-        LampPost(2430f, 1110f),
-        LampPost(2890f, 1110f),
-        LampPost(3340f, 1135f),
-        LampPost(3720f, 1135f),
-        LampPost(3350f, 1410f),
-        LampPost(3710f, 1410f),
-        LampPost(4320f, 1250f),
-        LampPost(2445f, 2265f),
-        LampPost(2920f, 2265f)
+        LampPost(575f, 895f),
+        LampPost(1140f, 795f),
+        LampPost(1225f, 1095f),
+        LampPost(2420f, 1095f),
+        LampPost(2900f, 1095f),
+        LampPost(3314f, 1054f),
+        LampPost(3726f, 1054f),
+        LampPost(3314f, 1466f),
+        LampPost(3726f, 1466f),
+        LampPost(3640f, 1985f),
+        LampPost(4140f, 1140f),
+        LampPost(4380f, 1140f),
+        LampPost(2425f, 2245f),
+        LampPost(2925f, 2245f),
+        LampPost(3480f, 2255f)
     )
 
     val rocks: List<RockProp> = listOf(
@@ -129,12 +137,12 @@ object WorldConfig {
     val trees: List<TreeSpot> = listOf(
         // Northern Foothills & Homestead Orchard
         TreeSpot(140f, 470f, 58f, TreeKind.SAKURA),
-        TreeSpot(230f, 650f, 50f, TreeKind.ORCHARD),
-        TreeSpot(660f, 510f, 54f, TreeKind.ORCHARD),
-        TreeSpot(860f, 540f, 56f, TreeKind.OAK),
+        TreeSpot(175f, 630f, 50f, TreeKind.ORCHARD),
+        TreeSpot(715f, 505f, 54f, TreeKind.ORCHARD),
+        TreeSpot(890f, 540f, 56f, TreeKind.OAK),
         TreeSpot(1090f, 500f, 58f, TreeKind.PINE),
         TreeSpot(1250f, 560f, 54f, TreeKind.SAKURA),
-        TreeSpot(2090f, 520f, 60f, TreeKind.OAK),
+        TreeSpot(2210f, 560f, 58f, TreeKind.OAK),
         TreeSpot(2320f, 570f, 56f, TreeKind.PINE),
         TreeSpot(2360f, 860f, 52f, TreeKind.SAKURA),
         // West Farm Perimeter
@@ -171,12 +179,12 @@ object WorldConfig {
         // Far-East Scenic Overlook & Gazebo Park
         TreeSpot(4340f, 940f, 56f, TreeKind.SAKURA),
         TreeSpot(4780f, 950f, 58f, TreeKind.SAKURA),
-        TreeSpot(4960f, 1280f, 62f, TreeKind.PINE),
+        TreeSpot(4960f, 1135f, 62f, TreeKind.PINE),
         TreeSpot(4840f, 1740f, 60f, TreeKind.OAK),
         TreeSpot(4420f, 1680f, 56f, TreeKind.SAKURA),
         // South-East Rolling Valley & Shrine Woods
         TreeSpot(3140f, 2560f, 60f, TreeKind.SAKURA),
-        TreeSpot(3460f, 2410f, 56f, TreeKind.OAK),
+        TreeSpot(3460f, 2555f, 56f, TreeKind.OAK),
         TreeSpot(3680f, 2840f, 62f, TreeKind.PINE),
         TreeSpot(4010f, 2240f, 58f, TreeKind.SAKURA),
         TreeSpot(4440f, 2230f, 56f, TreeKind.SAKURA),
@@ -210,17 +218,48 @@ object WorldConfig {
         TreeSpot(4780f, 3390f, 64f, TreeKind.SAKURA)
     )
 
-    // Solid colliders (building footprints + fountain + gazebo pillars)
+    // Solid colliders (matched to expanded building bases, clear front doorways!)
     val solidColliders: List<Rect> = listOf(
-        Rect(322f, 605f, 558f, 720f),      // Farmhouse base
-        Rect(1432f, 630f, 1678f, 740f),    // Red Barn base
-        Rect(1788f, 650f, 1962f, 735f),    // Chicken Coop base
-        Rect(3252f, 845f, 3468f, 950f),    // Pak Bima Seed Shop
-        Rect(3652f, 855f, 3862f, 955f),    // Ibu Sari Bakery
-        Rect(3622f, 1615f, 3848f, 1715f),  // Pak Darma Ranch Stall
+        Rect(284f, 535f, 596f, 718f),      // Farmhouse base
+        Rect(1404f, 575f, 1706f, 738f),    // Red Barn base
+        Rect(1798f, 615f, 2012f, 734f),    // Chicken Coop base
+        Rect(3184f, 815f, 3446f, 958f),    // Pak Bima Seed Shop
+        Rect(3604f, 815f, 3866f, 958f),    // Ibu Sari Bakery
+        Rect(3624f, 1585f, 3896f, 1732f),  // Pak Darma Ranch Shop
         Rect(3465f, 1208f, 3575f, 1312f),  // Village Fountain
         Rect(4510f, 1185f, 4680f, 1280f)   // East Gazebo base
     )
+
+    fun doorPosFor(room: InteriorRoomType): Pair<Float, Float> = when (room) {
+        InteriorRoomType.FARMHOUSE -> farmhouseDoor
+        InteriorRoomType.RED_BARN -> barnDoorPos
+        InteriorRoomType.CHICKEN_COOP -> chickenCoopDoorPos
+        InteriorRoomType.BIMA_SHOP -> bimaShopDoor
+        InteriorRoomType.SARI_BAKERY -> sariBakeryDoor
+        InteriorRoomType.DARMA_RANCH -> darmaRanchDoor
+        InteriorRoomType.NONE -> farmhouseDoor
+    }
+
+    fun exitOutsidePosFor(room: InteriorRoomType): Pair<Float, Float> {
+        val (dx, dy) = doorPosFor(room)
+        return Pair(dx, dy + 28f)
+    }
+
+    fun findEnterableDoorAt(x: Float, y: Float, maxDist: Float = 66f): InteriorRoomType? {
+        val doors = listOf(
+            InteriorRoomType.FARMHOUSE to farmhouseDoor,
+            InteriorRoomType.RED_BARN to barnDoorPos,
+            InteriorRoomType.CHICKEN_COOP to chickenCoopDoorPos,
+            InteriorRoomType.BIMA_SHOP to bimaShopDoor,
+            InteriorRoomType.SARI_BAKERY to sariBakeryDoor,
+            InteriorRoomType.DARMA_RANCH to darmaRanchDoor
+        )
+        return doors
+            .map { (type, pos) -> type to dist(x, y, pos.first, pos.second) }
+            .filter { it.second < maxDist }
+            .minByOrNull { it.second }
+            ?.first
+    }
 
     /**
      * Sweeping natural S-curve river meandering north-to-south through the valley.
@@ -454,8 +493,8 @@ object WorldConfig {
             outfitColor = Color(0xFF3E7C41),
             accentColor = Color(0xFFF2D078),
             hatStyle = 3,
-            x = 3360f,
-            y = 995f,
+            x = 3315f,
+            y = 1020f,
             favoriteItems = setOf("corn", "pumpkin", "dish_pumpkin_soup"),
             opensShop = true
         ),
@@ -470,8 +509,8 @@ object WorldConfig {
             outfitColor = Color(0xFFC94B4B),
             accentColor = Color(0xFFFFF5E1),
             hatStyle = 2,
-            x = 3755f,
-            y = 1005f,
+            x = 3735f,
+            y = 1020f,
             favoriteItems = setOf("milk", "egg", "strawberry", "dish_berry_pudding")
         ),
         NpcState(
@@ -485,8 +524,8 @@ object WorldConfig {
             outfitColor = Color(0xFF8A5430),
             accentColor = Color(0xFFD99B2B),
             hatStyle = 0,
-            x = 3735f,
-            y = 1755f,
+            x = 3760f,
+            y = 1790f,
             favoriteItems = setOf("turnip", "truffle", "dish_omelet"),
             opensLivestockShop = true
         ),
@@ -519,12 +558,178 @@ object WorldConfig {
             x = 2915f,
             y = 1385f,
             favoriteItems = setOf("fish_carp", "fish_catfish", "dish_grilled_fish")
+        ),
+        // --- Bustling Village Crowd NPCs ---
+        NpcState(
+            id = "tari",
+            name = "Tari",
+            role = "Penjual Bunga",
+            gender = Gender.GIRL,
+            hairStyle = 2,
+            hairColor = Color(0xFF5A3122),
+            skinTone = Color(0xFFF2C19E),
+            outfitColor = Color(0xFFE86F92),
+            accentColor = Color(0xFFFFE57F),
+            hatStyle = 2,
+            x = 3455f,
+            y = 1145f,
+            favoriteItems = setOf("carrot", "strawberry", "wild_berry")
+        ),
+        NpcState(
+            id = "laras",
+            name = "Laras",
+            role = "Pengunjung Pasar",
+            gender = Gender.GIRL,
+            hairStyle = 1,
+            hairColor = Color(0xFF2B211E),
+            skinTone = Color(0xFFEBC09C),
+            outfitColor = Color(0xFF4CA88B),
+            accentColor = Color(0xFFFFF0D4),
+            hatStyle = 0,
+            x = 3595f,
+            y = 1165f,
+            favoriteItems = setOf("tomato", "milk", "tea_leaf")
+        ),
+        NpcState(
+            id = "budi",
+            name = "Budi",
+            role = "Tukang Kayu",
+            gender = Gender.BOY,
+            hairStyle = 1,
+            hairColor = Color(0xFF3A2A20),
+            skinTone = Color(0xFFD69A6F),
+            outfitColor = Color(0xFF9C5E34),
+            accentColor = Color(0xFFE6C27A),
+            hatStyle = 1,
+            x = 3245f,
+            y = 1265f,
+            favoriteItems = setOf("wood", "corn", "potato")
+        ),
+        NpcState(
+            id = "maya",
+            name = "Maya",
+            role = "Pembuat Roti",
+            gender = Gender.GIRL,
+            hairStyle = 3,
+            hairColor = Color(0xFF6B3E26),
+            skinTone = Color(0xFFF7CEAE),
+            outfitColor = Color(0xFFE39E3B),
+            accentColor = Color(0xFFFFFFFF),
+            hatStyle = 3,
+            x = 3665f,
+            y = 1095f,
+            favoriteItems = setOf("egg", "milk", "pumpkin")
+        ),
+        NpcState(
+            id = "andi",
+            name = "Andi",
+            role = "Kurir Lembah",
+            gender = Gender.BOY,
+            hairStyle = 0,
+            hairColor = Color(0xFF1F1C1B),
+            skinTone = Color(0xFFDFAC84),
+            outfitColor = Color(0xFF3C78A8),
+            accentColor = Color(0xFFF2C84B),
+            hatStyle = 1,
+            x = 2990f,
+            y = 1225f,
+            favoriteItems = setOf("turnip", "wild_mushroom", "watermelon")
+        ),
+        NpcState(
+            id = "siti",
+            name = "Siti",
+            role = "Peracik Herbal",
+            gender = Gender.GIRL,
+            hairStyle = 0,
+            hairColor = Color(0xFF33221A),
+            skinTone = Color(0xFFE6B58E),
+            outfitColor = Color(0xFF56944D),
+            accentColor = Color(0xFFB3E5A8),
+            hatStyle = 2,
+            x = 3530f,
+            y = 1450f,
+            favoriteItems = setOf("mountain_herb", "tea_leaf", "blueberry")
+        ),
+        NpcState(
+            id = "joko",
+            name = "Joko",
+            role = "Penjaga Jembatan",
+            gender = Gender.BOY,
+            hairStyle = 2,
+            hairColor = Color(0xFF47413D),
+            skinTone = Color(0xFFC99068),
+            outfitColor = Color(0xFF5E6D7A),
+            accentColor = Color(0xFFD99B2B),
+            hatStyle = 0,
+            x = 2380f,
+            y = 1215f,
+            favoriteItems = setOf("fish_carp", "cabbage", "potato")
+        ),
+        NpcState(
+            id = "nisa",
+            name = "Nisa",
+            role = "Penyanyi Alun-Alun",
+            gender = Gender.GIRL,
+            hairStyle = 2,
+            hairColor = Color(0xFF4F2B1D),
+            skinTone = Color(0xFFF5C9A8),
+            outfitColor = Color(0xFF9E5EB8),
+            accentColor = Color(0xFFFFD6E4),
+            hatStyle = 0,
+            x = 3425f,
+            y = 1320f,
+            favoriteItems = setOf("strawberry", "blueberry", "wild_berry")
+        ),
+        NpcState(
+            id = "rendi",
+            name = "Rendi",
+            role = "Pendaki Bukit",
+            gender = Gender.BOY,
+            hairStyle = 3,
+            hairColor = Color(0xFF3D2C1F),
+            skinTone = Color(0xFFD99E72),
+            outfitColor = Color(0xFFCC5833),
+            accentColor = Color(0xFFE8D5B0),
+            hatStyle = 1,
+            x = 4280f,
+            y = 1245f,
+            favoriteItems = setOf("mountain_herb", "wild_mushroom", "corn")
+        ),
+        NpcState(
+            id = "dewi",
+            name = "Dewi",
+            role = "Pengamat Alam",
+            gender = Gender.GIRL,
+            hairStyle = 1,
+            hairColor = Color(0xFF2E1E17),
+            skinTone = Color(0xFFEFC19E),
+            outfitColor = Color(0xFF3A8FB8),
+            accentColor = Color(0xFFFFF5CC),
+            hatStyle = 2,
+            x = 1295f,
+            y = 2340f,
+            favoriteItems = setOf("wild_berry", "tomato", "watermelon")
+        ),
+        NpcState(
+            id = "fajar",
+            name = "Fajar",
+            role = "Pemuda Desa",
+            gender = Gender.BOY,
+            hairStyle = 0,
+            hairColor = Color(0xFF2B221D),
+            skinTone = Color(0xFFE2AE85),
+            outfitColor = Color(0xFF2F8C66),
+            accentColor = Color(0xFFF5C842),
+            hatStyle = 3,
+            x = 1210f,
+            y = 955f,
+            favoriteItems = setOf("carrot", "corn", "pumpkin")
         )
     )
 
     /**
-     * Daily schedule target position & activity label for each villager NPC.
-     * Shopkeepers (Pak Bima & Pak Darma) stay reliably near their village stalls so players can always shop with them!
+     * Daily schedule target position & activity label for all 16 villager NPCs.
+     * Shopkeepers stay reliably near their shops so players can always visit & trade!
      */
     fun npcScheduleTarget(
         npcId: String,
@@ -540,39 +745,105 @@ object WorldConfig {
                 "sari" -> Triple(3610f, 1190f, "Menjamu warga di Festival!")
                 "darma" -> Triple(3620f, 1340f, "Menikmati keramaian Festival!")
                 "rina" -> Triple(3415f, 1335f, "Melukis kemeriahan Festival!")
+                "tari" -> Triple(3495f, 1120f, "Membagikan bunga Festival!")
+                "laras" -> Triple(3660f, 1265f, "Berfoto di Festival Lembah!")
+                "budi" -> Triple(3350f, 1255f, "Memasang lentera Festival!")
+                "maya" -> Triple(3575f, 1110f, "Membawa kue Festival!")
+                "andi" -> Triple(3385f, 1165f, "Berbincang ramai di Festival!")
+                "siti" -> Triple(3565f, 1410f, "Menyeduh teh hangat Festival!")
+                "joko" -> Triple(3300f, 1295f, "Menjaga ketertiban Festival!")
+                "nisa" -> Triple(3485f, 1385f, "Bernyanyi di panggung Festival!")
+                "rendi" -> Triple(3690f, 1320f, "Pulang gunung untuk Festival!")
+                "dewi" -> Triple(3440f, 1415f, "Menikmati suasana Festival!")
+                "fajar" -> Triple(3520f, 1085f, "Bersorak di gerbang Festival!")
                 else -> Triple(3520f, 1375f, "Bersorak di Alun-Alun Festival!")
             }
         }
         return when (npcId) {
             "bima" -> when {
-                isNight -> Triple(3355f, 965f, "Beristirahat di dalam Toko Benih")
-                minuteOfDay < 600 -> Triple(3360f, 995f, "Menata benih segar di Toko")
-                minuteOfDay < 1080 -> Triple(3365f, 1020f, "Melayani di Toko Benih")
-                isRaining -> Triple(3350f, 985f, "Berteduh di teras Toko Benih")
-                else -> Triple(3415f, 1085f, "Bersiap menutup Toko Benih")
+                isNight -> Triple(3315f, 995f, "Menutup Toko Benih")
+                minuteOfDay < 600 -> Triple(3315f, 1015f, "Menata benih segar di Toko")
+                minuteOfDay < 1080 -> Triple(3315f, 1030f, "Melayani di Toko Benih")
+                isRaining -> Triple(3315f, 1005f, "Berteduh di teras Toko Benih")
+                else -> Triple(3390f, 1085f, "Bersiap menutup Toko Benih")
             }
             "sari" -> when {
-                isNight -> Triple(3755f, 970f, "Beristirahat malam di Warung")
-                minuteOfDay < 540 && !isRaining -> Triple(3560f, 705f, "Memetik rempah segar pagi")
-                minuteOfDay < 990 -> Triple(3755f, 1005f, "Memasak di Warung Desa")
+                isNight -> Triple(3735f, 995f, "Menutup Warung Desa")
+                minuteOfDay < 540 && !isRaining -> Triple(3545f, 945f, "Memetik rempah segar pagi")
+                minuteOfDay < 990 -> Triple(3735f, 1020f, "Memasak di Warung Desa")
                 else -> Triple(3615f, 1210f, "Berbincang di air mancur")
             }
             "darma" -> when {
-                isNight -> Triple(3735f, 1730f, "Beristirahat malam di Pondok Ternak")
-                isRaining -> Triple(3735f, 1745f, "Menjaga lapak ternak saat hujan")
-                minuteOfDay < 1080 -> Triple(3735f, 1765f, "Melayani di Lapak Ternak")
+                isNight -> Triple(3760f, 1775f, "Menutup Pondok Ternak")
+                isRaining -> Triple(3760f, 1785f, "Menjaga lapak ternak saat hujan")
+                minuteOfDay < 1080 -> Triple(3760f, 1800f, "Melayani di Lapak Ternak")
                 else -> Triple(3640f, 1520f, "Memeriksa stok pakan ternak")
             }
             "rina" -> when {
-                isNight -> Triple(3690f, 1010f, "Beristirahat malam di penginapan")
-                isRaining -> Triple(3560f, 1015f, "Melukis hujan dari teras")
+                isNight -> Triple(3690f, 1055f, "Berjalan pulang sore")
+                isRaining -> Triple(3560f, 1045f, "Melukis hujan dari teras")
                 minuteOfDay < 660 -> Triple(4370f, 1265f, "Melukis pemandangan Taman Timur")
                 minuteOfDay < 990 -> Triple(3395f, 1365f, "Membuat sketsa air mancur")
-                else -> Triple(2975f, 1185f, "Menikmati senja di jembatan")
+                else -> Triple(2975f, 1215f, "Menikmati senja di jembatan")
+            }
+            "tari" -> when {
+                isNight -> Triple(3430f, 1110f, "Merapikan keranjang bunga")
+                minuteOfDay < 720 -> Triple(3445f, 1145f, "Menjual bunga segar di Bundaran")
+                minuteOfDay < 1020 -> Triple(3610f, 1345f, "Menyiram pot bunga alun-alun")
+                else -> Triple(3380f, 1185f, "Berbincang dengan warga")
+            }
+            "laras" -> when {
+                minuteOfDay < 660 -> Triple(3350f, 1055f, "Berbelanja di Toko Benih")
+                minuteOfDay < 900 -> Triple(3630f, 1145f, "Berkeliling pasar desa")
+                else -> Triple(3495f, 1385f, "Bersantai di tepi air mancur")
+            }
+            "budi" -> when {
+                minuteOfDay < 700 -> Triple(3225f, 1255f, "Memeriksa papan pengumuman")
+                minuteOfDay < 1020 -> Triple(3415f, 1430f, "Merawat bangku alun-alun")
+                else -> Triple(3675f, 1065f, "Mampir ke Warung Ibu Sari")
+            }
+            "maya" -> when {
+                minuteOfDay < 750 -> Triple(3685f, 1060f, "Membantu di Warung Ibu Sari")
+                minuteOfDay < 1020 -> Triple(3565f, 1160f, "Menawarkan roti hangat")
+                else -> Triple(3430f, 1295f, "Beristirahat di Bundaran")
+            }
+            "andi" -> when {
+                minuteOfDay < 600 -> Triple(1650f, 1205f, "Mengantar surat ke padang ternak")
+                minuteOfDay < 840 -> Triple(2990f, 1220f, "Melintasi Jembatan Utara")
+                minuteOfDay < 1050 -> Triple(3545f, 1195f, "Mengantar paket di desa")
+                else -> Triple(3280f, 1240f, "Beristirahat dari perjalanan")
+            }
+            "siti" -> when {
+                minuteOfDay < 720 -> Triple(3535f, 1445f, "Meracik teh herbal desa")
+                minuteOfDay < 1000 -> Triple(4060f, 1235f, "Mencari tanaman obat timur")
+                else -> Triple(3620f, 1360f, "Berbagi cerita di Bundaran")
+            }
+            "joko" -> when {
+                minuteOfDay < 840 -> Triple(2370f, 1215f, "Berjaga di Jembatan Utara")
+                else -> Triple(2385f, 2350f, "Berjaga di Jembatan Selatan")
+            }
+            "nisa" -> when {
+                minuteOfDay < 680 -> Triple(3430f, 1335f, "Berlatih lagu di alun-alun")
+                minuteOfDay < 980 -> Triple(4420f, 1225f, "Bernyanyi di dekat Gazebo Timur")
+                else -> Triple(3530f, 1365f, "Menghibur warga sore hari")
+            }
+            "rendi" -> when {
+                minuteOfDay < 760 -> Triple(4890f, 1295f, "Menjelajah lereng pegunungan")
+                minuteOfDay < 1020 -> Triple(4280f, 1245f, "Beristirahat sepulang mendaki")
+                else -> Triple(3680f, 1245f, "Menceritakan puncak gunung")
+            }
+            "dewi" -> when {
+                minuteOfDay < 780 -> Triple(1310f, 2345f, "Mengamati teratai kolam selatan")
+                else -> Triple(2960f, 2355f, "Menikmati angin jembatan selatan")
+            }
+            "fajar" -> when {
+                minuteOfDay < 660 -> Triple(1185f, 945f, "Menyapa di jalan menuju kebun")
+                minuteOfDay < 960 -> Triple(1845f, 1205f, "Jalan santai di padang ternak")
+                else -> Triple(3350f, 1210f, "Berkumpul sore di Bundaran")
             }
             else -> when { // tono
-                isNight -> Triple(3280f, 970f, "Beristirahat malam di pondok")
-                isRaining -> Triple(3185f, 1130f, "Memperbaiki joran pancing")
+                isNight -> Triple(3260f, 1020f, "Merapikan alat pancing")
+                isRaining -> Triple(3185f, 1145f, "Memperbaiki joran pancing")
                 minuteOfDay < 780 -> Triple(2915f, 1390f, "Memancing ikan di sungai")
                 minuteOfDay < 1050 -> Triple(2955f, 2240f, "Memancing dekat jembatan selatan")
                 else -> Triple(3420f, 1320f, "Bercerita di alun-alun")
@@ -601,25 +872,36 @@ object WorldConfig {
         }
         val personal = when (npc.id) {
             "bima" -> if (hearts >= 3) {
-                "Selamat datang di Toko Benihku! Kini tersedia juga benih Semangka, Bluberi, dan Daun Teh!"
+                "Masuk saja ke dalam Toko Benihku! Kini tersedia juga benih Semangka, Bluberi, dan Daun Teh!"
             } else {
-                "Toko Benih cuma ada di lapakku ini! Aku jual benih sayuran, buah, daun teh, dan pupuk."
+                "Toko Benihku bisa dimasuki lho! Aku jual benih sayuran, buah, daun teh, dan pupuk."
             }
             "sari" -> if (hearts >= 3) {
-                "Aroma masakanmu harum sampai alun-alun! Cobalah Kue Keju Desa dan Teh Susu Hangat!"
+                "Silakan mampir ke dalam Warungku! Aroma kue dan sup hangat selalu menanti!"
             } else {
                 "Kalau tenaga berkurang setelah menjelajah lembah luas, masaklah hasil panenmu di tungku rumah!"
             }
             "darma" -> if (hearts >= 3) {
-                "Ternakmu tampak bahagia! Olah susu, telur, dan bulu domba di Mesin Olahan samping kandang ya!"
+                "Masuk saja ke Pondok Ternakku! Olah susu, telur, dan bulu domba di Mesin Olahan samping kandang!"
             } else {
-                "Di Lapak Ternakku kamu bisa membeli ayam, sapi, babi, dan domba berbulu wol lebat!"
+                "Di Pondok Ternakku kamu bisa membeli ayam, sapi, babi, dan domba berbulu wol lebat!"
             }
             "rina" -> if (hearts >= 3) {
                 "Taman Bukit Timur dan Hutan Sakura Selatan jadi spot favoritku untuk melukis, $farmerName!"
             } else {
                 "Lembah ini luas sekali! Sudah pernah jalan ke kolam teratai selatan atau gazebo timur?"
             }
+            "tari" -> "Kalau punya wortel manis segar dari kebunmu, mampir ya! Aku suka sekali warna cerahnya!"
+            "laras" -> "Ramai sekali alun-alun desa hari ini! Semua toko dan rumah sekarang terasa luas dan nyaman."
+            "budi" -> "Aku baru selesai merapikan rangka kayu rumah, kandang ternak, dan toko-toko desa supaya lebih lega!"
+            "maya" -> "Kue hangat dari Warung Ibu Sari paling nikmat dimakan habis lari keliling lembah!"
+            "andi" -> "Jalan setapak desa sudah rapi dan bebas lampu penghalang, jadi mengantar paket makin cepat!"
+            "siti" -> "Herbal dari pegunungan timur dan daun teh segar sangat ampuh memulihkan tenaga."
+            "joko" -> "Jembatan utara dan selatan aman dilintasi! Lompat saja kalau ingin bersenang-senang di tepian."
+            "nisa" -> "Nada angin lembah dan riak sungai selalu jadi inspirasi lagu baruku hari ini!"
+            "rendi" -> "Air terjun dan kuil puncak di timur luar biasa indahnya kalau cuaca sedang cerah."
+            "dewi" -> "Kolam teratai selatan penuh bunga merah muda tiap pagi. Pas sekali untuk bersantai."
+            "fajar" -> "Coba tahan tombol Lari atau tekan Lompat saat menjelajah kebunmu, terasa makin seru!"
             else -> if (hearts >= 3) {
                 "Di sungai dekat jembatan selatan dan kolam teratai, ikan besar sering menyambar kail!"
             } else {

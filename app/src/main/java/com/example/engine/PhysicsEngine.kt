@@ -18,6 +18,36 @@ class PhysicsEngine {
         houseDoorCooldown = seconds
     }
 
+    fun triggerJump(state: GameWorldUiState): GameWorldUiState {
+        if (state.activeOverlay != ActiveOverlay.NONE || state.fishing.active || state.player.isAirborne) {
+            return state
+        }
+        val puffs = if (state.graphicsQuality == GraphicsQuality.LOW_RAM) 2 else 4
+        val newParticles = state.particles.toMutableList()
+        repeat(puffs) {
+            val ang = Random.nextFloat() * 2f * PI.toFloat()
+            newParticles.add(
+                Particle(
+                    x = state.player.x + cos(ang) * 6f,
+                    y = state.player.y + sin(ang) * 6f,
+                    z = 2f,
+                    vx = cos(ang) * (24f + Random.nextFloat() * 26f),
+                    vy = sin(ang) * (24f + Random.nextFloat() * 26f),
+                    vz = 28f + Random.nextFloat() * 18f,
+                    size = 4.6f,
+                    color = Color(0xCCEDE1C9),
+                    life = 0.34f,
+                    maxLife = 0.34f,
+                    kind = ParticleKind.SMOKE
+                )
+            )
+        }
+        return state.copy(
+            player = state.player.copy(jumpVz = 290f, isAirborne = true),
+            particles = newParticles
+        )
+    }
+
     fun step(
         state: GameWorldUiState,
         dtRaw: Float,
@@ -72,8 +102,8 @@ class PhysicsEngine {
             minuteOfDay = (minuteOfDay + 1).coerceAtMost(1440)
         }
 
-        if (state.inHouseRoom) {
-            return stepHouseRoom(
+        if (state.currentInterior != InteriorRoomType.NONE) {
+            return stepInteriorRoom(
                 state = state,
                 dt = dt,
                 joyX = joyX,
@@ -87,17 +117,29 @@ class PhysicsEngine {
             )
         }
 
-        // 1. Player kinematics with camera-relative 3D movement, soil mud drag & flood riverbank interaction
+        // 1. Player kinematics with camera-relative 3D movement, sprint stamina, jump gravity, soil mud drag & flood riverbank interaction
         val isRaining = state.weather == WeatherType.HUJAN || state.weather == WeatherType.BADAI
         val isFishing = state.fishing.active
         val standingPlotCoord = WorldConfig.findPlotAt(state.player.x, state.player.y)
         val standingPlot = standingPlotCoord?.let { (c, r) -> state.plots.firstOrNull { it.col == c && it.row == r } }
         val mudDrag = if (standingPlot != null && standingPlot.puddleDepth > 0.25f) 0.84f else 1f
         val inputMag = hypot(joyX, joyY).coerceAtMost(1f)
+        val activelySprinting = state.isSprinting && state.stamina > 2f && !isFishing && inputMag > 0.08f
+        val sprintMult = if (activelySprinting) 1.55f else 1f
+        var stamina = state.stamina
+        var isSprinting = state.isSprinting
+        if (activelySprinting) {
+            stamina = (stamina - 18f * dt).coerceAtLeast(0f)
+            if (stamina <= 0.1f) {
+                isSprinting = false
+            }
+        } else {
+            stamina = (stamina + 26f * dt).coerceAtMost(100f)
+        }
         val maxSpeed = when {
             isFishing -> 0f
-            isRaining -> 216f * mudDrag
-            else -> 262f * mudDrag
+            isRaining -> 216f * mudDrag * sprintMult
+            else -> 262f * mudDrag * sprintMult
         }
 
         // Project virtual joystick (screen-space) onto the 3D camera's XZ forward & right basis!
@@ -138,8 +180,23 @@ class PhysicsEngine {
             state.player.facing
         }
 
-        val walkPhase = if (speed > 12f) state.player.walkPhase + dt * (speed * 0.065f) else 0f
-        val stepHopZ = if (speed > 12f) abs(sin(walkPhase)) * 5.5f else 0f
+        val walkPhase = if (speed > 12f && !state.player.isAirborne) state.player.walkPhase + dt * (speed * 0.065f) else state.player.walkPhase
+        var isAirborne = state.player.isAirborne
+        var jumpVz = state.player.jumpVz
+        var stepHopZ = state.player.stepHopZ
+        var landedNow = false
+        if (isAirborne) {
+            jumpVz -= 820f * dt
+            stepHopZ += jumpVz * dt
+            if (stepHopZ <= 0f) {
+                stepHopZ = 0f
+                jumpVz = 0f
+                isAirborne = false
+                landedNow = true
+            }
+        } else {
+            stepHopZ = if (speed > 12f) abs(sin(walkPhase)) * (if (activelySprinting) 7.5f else 5.5f) else 0f
+        }
 
         var swingProg = state.player.toolSwingProgress
         var swingActive = state.player.toolSwingActive
@@ -164,6 +221,8 @@ class PhysicsEngine {
             facing = facing,
             walkPhase = walkPhase,
             stepHopZ = stepHopZ,
+            jumpVz = jumpVz,
+            isAirborne = isAirborne,
             toolSwingProgress = swingProg,
             toolSwingActive = swingActive,
             blinkTimer = blinkTimer
@@ -199,10 +258,25 @@ class PhysicsEngine {
         val playerTile = WorldConfig.findPlotAt(nx, ny)
         val newParticles = state.particles.toMutableList()
         val newFloats = state.floatingTexts.toMutableList()
+        val maxParticles = if (state.graphicsQuality == GraphicsQuality.LOW_RAM) 55 else 95
+
+        // Landing dust puff & sprint footstep dust puffs
+        if (landedNow && newParticles.size < maxParticles) {
+            val puffs = if (state.graphicsQuality == GraphicsQuality.LOW_RAM) 2 else 4
+            repeat(puffs) {
+                val ang = Random.nextFloat() * 2f * PI.toFloat()
+                newParticles.add(Particle(nx + cos(ang) * 7f, ny + sin(ang) * 7f, 2f, cos(ang) * 38f, sin(ang) * 38f, 20f, 4.8f, Color(0xCCD9CCAF), 0.30f, 0.30f, ParticleKind.SMOKE))
+            }
+        } else if (activelySprinting && !isAirborne && speed > 140f && newParticles.size < maxParticles && Random.nextFloat() < dt * 10f) {
+            newParticles.add(
+                Particle(nx + (Random.nextFloat() - 0.5f) * 8f, ny + (Random.nextFloat() - 0.5f) * 8f, 1.5f, -vx * 0.14f, -vy * 0.14f, 14f, 3.8f, Color(0xA8DFD1B4), 0.28f, 0.28f, ParticleKind.SMOKE)
+            )
+        }
 
         // Sprinkler gentle spinning water mist droplets
-        if (sprinklerLocations.isNotEmpty() && newParticles.size < 105) {
+        if (sprinklerLocations.isNotEmpty() && newParticles.size < maxParticles) {
             for ((sx, sy, sLv) in sprinklerLocations) {
+                if (newParticles.size >= maxParticles) break
                 if (Random.nextFloat() < dt * (if (sLv >= 2) 5.5f else 3.2f)) {
                     val angle = newWorldTime * 4.2f + (if (sLv >= 2) Random.nextFloat() * 3.14f else 0f)
                     val spd = if (sLv >= 2) 68f else 48f
@@ -240,8 +314,26 @@ class PhysicsEngine {
             }
         }
         val updatedPlots = state.plots.map { plot ->
-            val (px, py) = WorldConfig.plotCenter(plot.col, plot.row)
             val isIrrigated = Pair(plot.col, plot.row) in irrigatedCoords
+            val isPlayerStanding = playerTile != null && playerTile.first == plot.col && playerTile.second == plot.row
+            if (!plot.tilled &&
+                plot.cropId.isEmpty() &&
+                !plot.hasWeed &&
+                !isRaining &&
+                !isIrrigated &&
+                !isPlayerStanding &&
+                plot.puddleDepth == 0f &&
+                plot.compaction == 0f &&
+                plot.moisture <= 0.0505f &&
+                plot.health >= 0.9999f &&
+                plot.swayAngle == 0f &&
+                plot.swayVelocity == 0f &&
+                plot.bounceScale >= 0.9999f
+            ) {
+                return@map plot
+            }
+
+            val (px, py) = WorldConfig.plotCenter(plot.col, plot.row)
             val localWind = WorldConfig.windField(px, py, newWorldTime, state.weather)
 
             var moisture = if (spouseWateredCoord?.first == plot.col && spouseWateredCoord.second == plot.row) 0.90f else plot.moisture
@@ -275,10 +367,10 @@ class PhysicsEngine {
             }
 
             // Footstep compaction when walking across the plot (wetter soil compacts faster!)
-            if (playerTile != null && playerTile.first == plot.col && playerTile.second == plot.row && speed > 18f) {
+            if (isPlayerStanding && speed > 18f) {
                 val stepCompact = if (moisture > 0.65f || puddleDepth > 0.15f) 0.16f else 0.075f
                 compaction = (compaction + dt * stepCompact).coerceAtMost(1f)
-                if (puddleDepth > 0.25f && Random.nextFloat() < dt * 7f && newParticles.size < 110) {
+                if (puddleDepth > 0.25f && Random.nextFloat() < dt * 7f && newParticles.size < maxParticles) {
                     newParticles.add(
                         Particle(px, py, 2f, (Random.nextFloat() - 0.5f) * 65f, (Random.nextFloat() - 0.5f) * 55f, 75f, 4f, Color(0xFF9ACCE8), 0.38f, 0.38f, ParticleKind.WATER_DROP)
                     )
@@ -349,17 +441,30 @@ class PhysicsEngine {
                 swayVel = 0f
             }
 
-            plot.copy(
-                moisture = moisture,
-                compaction = compaction,
-                puddleDepth = puddleDepth,
-                health = health,
-                growth = growth,
-                stage = stage,
-                swayAngle = swayAngle,
-                swayVelocity = swayVel,
-                bounceScale = bounce
-            )
+            if (moisture == plot.moisture &&
+                compaction == plot.compaction &&
+                puddleDepth == plot.puddleDepth &&
+                health == plot.health &&
+                growth == plot.growth &&
+                stage == plot.stage &&
+                swayAngle == plot.swayAngle &&
+                swayVel == plot.swayVelocity &&
+                bounce == plot.bounceScale
+            ) {
+                plot
+            } else {
+                plot.copy(
+                    moisture = moisture,
+                    compaction = compaction,
+                    puddleDepth = puddleDepth,
+                    health = health,
+                    growth = growth,
+                    stage = stage,
+                    swayAngle = swayAngle,
+                    swayVelocity = swayVel,
+                    bounceScale = bounce
+                )
+            }
         }
         val farmSoilHealthAvg = if (healthCount > 0) (healthSum / healthCount).coerceIn(0f, 1f) else 1f
 
@@ -996,28 +1101,35 @@ class PhysicsEngine {
             )
         )
 
-        // Auto-enter walkable 3D farmhouse room when walking directly into the porch doorway!
-        val distToDoor = WorldConfig.dist(nx, ny, WorldConfig.farmhouseDoor.first, WorldConfig.farmhouseDoor.second)
-        val autoEnteredHouse = houseDoorCooldown <= 0f &&
-            distToDoor < 26f &&
-            vy < -12f &&
-            speed > 30f &&
-            !fishing.active
-        if (autoEnteredHouse) {
+        // Auto-enter ANY of the 6 enterable buildings when walking directly into its front doorway!
+        val nearDoorRoom = if (houseDoorCooldown <= 0f && vy < -12f && speed > 30f && !fishing.active) {
+            WorldConfig.findEnterableDoorAt(nx, ny, 34f)
+        } else null
+        val nextInterior = nearDoorRoom ?: state.currentInterior
+        if (nearDoorRoom != null) {
             houseDoorCooldown = 2.0f
         }
 
-        val finalPlayer = if (autoEnteredHouse) {
+        val spawnPos = if (nearDoorRoom != null) com.example.render3d.BuildingInteriors3DBuilder.spawnPosFor(nearDoorRoom) else null
+        val finalPlayer = if (spawnPos != null) {
             newPlayer.copy(
-                x = 320f,
-                y = 376f,
+                x = spawnPos.first,
+                y = spawnPos.second,
                 vx = 0f,
                 vy = 0f,
                 facing = FacingDir.UP,
                 walkPhase = 0f,
-                stepHopZ = 0f
+                stepHopZ = 0f,
+                jumpVz = 0f,
+                isAirborne = false
             )
         } else newPlayer
+
+        val outsideExit = if (nearDoorRoom != null) WorldConfig.exitOutsidePosFor(nearDoorRoom) else null
+        val camStart = if (nearDoorRoom != null) {
+            val b = com.example.render3d.BuildingInteriors3DBuilder.boundsFor(nearDoorRoom)
+            Pair((b[0] + b[1]) * 0.5f, (b[2] + b[3]) * 0.5f)
+        } else null
 
         return state.copy(
             worldTime = newWorldTime,
@@ -1028,11 +1140,13 @@ class PhysicsEngine {
             hitShakeTimer = hitShakeTimer,
             minuteOfDay = minuteOfDay,
             player = finalPlayer,
-            cameraX = if (autoEnteredHouse) 320f else camX,
-            cameraY = if (autoEnteredHouse) 260f else camY,
-            inHouseRoom = autoEnteredHouse || state.inHouseRoom,
-            savedOutsideX = if (autoEnteredHouse) WorldConfig.farmhouseDoor.first else state.savedOutsideX,
-            savedOutsideY = if (autoEnteredHouse) WorldConfig.farmhouseDoor.second + 22f else state.savedOutsideY,
+            cameraX = camStart?.first ?: camX,
+            cameraY = camStart?.second ?: camY,
+            currentInterior = nextInterior,
+            isSprinting = isSprinting,
+            stamina = stamina,
+            savedOutsideX = outsideExit?.first ?: state.savedOutsideX,
+            savedOutsideY = outsideExit?.second ?: state.savedOutsideY,
             plots = updatedPlots,
             animals = updatedAnimals,
             npcs = updatedNpcs,
@@ -1057,7 +1171,7 @@ class PhysicsEngine {
         )
     }
 
-    private fun stepHouseRoom(
+    private fun stepInteriorRoom(
         state: GameWorldUiState,
         dt: Float,
         joyX: Float,
@@ -1069,8 +1183,21 @@ class PhysicsEngine {
         minuteOfDay: Int,
         hitShakeTimer: Float
     ): GameWorldUiState {
+        val room = state.currentInterior
+        val bounds = com.example.render3d.BuildingInteriors3DBuilder.boundsFor(room)
+        val exitMat = com.example.render3d.BuildingInteriors3DBuilder.exitMatFor(room)
+
         val inputMag = hypot(joyX, joyY).coerceAtMost(1f)
-        val maxSpeed = 215f
+        val activelySprinting = state.isSprinting && state.stamina > 2f && inputMag > 0.08f
+        var stamina = state.stamina
+        var isSprinting = state.isSprinting
+        if (activelySprinting) {
+            stamina = (stamina - 16f * dt).coerceAtLeast(0f)
+            if (stamina <= 0.1f) isSprinting = false
+        } else {
+            stamina = (stamina + 26f * dt).coerceAtMost(100f)
+        }
+        val maxSpeed = 218f * (if (activelySprinting) 1.48f else 1f)
         val cosYaw = cos(state.cameraYaw)
         val sinYaw = sin(state.cameraYaw)
         val worldJoyX = joyX * cosYaw + joyY * sinYaw
@@ -1086,27 +1213,43 @@ class PhysicsEngine {
         }
 
         val r = 18f
-        var nx = (state.player.x + vx * dt).coerceIn(102f, 538f)
-        var ny = (state.player.y + vy * dt).coerceIn(106f, 424f)
+        var nx = (state.player.x + vx * dt).coerceIn(bounds[0] + 22f, bounds[1] - 22f)
+        var ny = (state.player.y + vy * dt).coerceIn(bounds[2] + 24f, bounds[3] - 18f)
 
-        val indoorColliders = listOf(
-            androidx.compose.ui.geometry.Rect(98f, 98f, 186f, 206f),   // Bed
-            androidx.compose.ui.geometry.Rect(434f, 108f, 544f, 178f), // Kitchen Hearth
-            androidx.compose.ui.geometry.Rect(90f, 248f, 150f, 340f),  // Wardrobe
-            androidx.compose.ui.geometry.Rect(102f, 372f, 152f, 412f), // Retro TV
-            androidx.compose.ui.geometry.Rect(492f, 248f, 552f, 340f)  // Decor Desk
-        )
+        val indoorColliders = when (room) {
+            InteriorRoomType.FARMHOUSE -> listOf(
+                androidx.compose.ui.geometry.Rect(92f, 92f, 180f, 200f),   // Bed
+                androidx.compose.ui.geometry.Rect(474f, 102f, 586f, 174f), // Kitchen Hearth
+                androidx.compose.ui.geometry.Rect(76f, 258f, 134f, 350f),  // Wardrobe
+                androidx.compose.ui.geometry.Rect(92f, 396f, 144f, 440f),  // Retro TV
+                androidx.compose.ui.geometry.Rect(546f, 258f, 606f, 350f)  // Decor Desk
+            )
+            InteriorRoomType.RED_BARN -> listOf(
+                androidx.compose.ui.geometry.Rect(70f, 70f, 250f, 195f),
+                androidx.compose.ui.geometry.Rect(510f, 70f, 690f, 195f),
+                androidx.compose.ui.geometry.Rect(334f, 96f, 426f, 138f)
+            )
+            InteriorRoomType.CHICKEN_COOP -> listOf(
+                androidx.compose.ui.geometry.Rect(94f, 138f, 150f, 312f),
+                androidx.compose.ui.geometry.Rect(276f, 98f, 364f, 142f)
+            )
+            InteriorRoomType.BIMA_SHOP, InteriorRoomType.SARI_BAKERY, InteriorRoomType.DARMA_RANCH -> listOf(
+                androidx.compose.ui.geometry.Rect(212f, 176f, 468f, 220f),
+                androidx.compose.ui.geometry.Rect(94f, 270f, 160f, 342f)
+            )
+            InteriorRoomType.NONE -> emptyList()
+        }
         for (rect in indoorColliders) {
             val exp = androidx.compose.ui.geometry.Rect(rect.left - r, rect.top - r, rect.right + r, rect.bottom + r)
             if (exp.contains(androidx.compose.ui.geometry.Offset(nx, state.player.y))) nx = state.player.x
             if (exp.contains(androidx.compose.ui.geometry.Offset(nx, ny))) ny = state.player.y
         }
-        if (state.ownedFurniture.contains("tea_table")) {
-            val dTable = WorldConfig.dist(nx, ny, 320f, 260f)
+        if (room == InteriorRoomType.FARMHOUSE && state.ownedFurniture.contains("tea_table")) {
+            val dTable = WorldConfig.dist(nx, ny, 340f, 275f)
             if (dTable in 0.1f..44f) {
                 val push = 44f - dTable
-                nx += ((nx - 320f) / dTable) * push
-                ny += ((ny - 260f) / dTable) * push
+                nx += ((nx - 340f) / dTable) * push
+                ny += ((ny - 275f) / dTable) * push
             }
         }
 
@@ -1127,8 +1270,21 @@ class PhysicsEngine {
             }
         } else state.player.facing
 
-        val walkPhase = if (speed > 10f) state.player.walkPhase + dt * (speed * 0.07f) else 0f
-        val stepHopZ = if (speed > 10f) abs(sin(walkPhase)) * 4.8f else 0f
+        val walkPhase = if (speed > 10f && !state.player.isAirborne) state.player.walkPhase + dt * (speed * 0.07f) else state.player.walkPhase
+        var isAirborne = state.player.isAirborne
+        var jumpVz = state.player.jumpVz
+        var stepHopZ = state.player.stepHopZ
+        if (isAirborne) {
+            jumpVz -= 820f * dt
+            stepHopZ += jumpVz * dt
+            if (stepHopZ <= 0f) {
+                stepHopZ = 0f
+                jumpVz = 0f
+                isAirborne = false
+            }
+        } else {
+            stepHopZ = if (speed > 10f) abs(sin(walkPhase)) * (if (activelySprinting) 6.5f else 4.8f) else 0f
+        }
         var blinkTimer = state.player.blinkTimer - dt
         if (blinkTimer <= -0.14f) blinkTimer = 2.6f + Random.nextFloat() * 2.8f
 
@@ -1140,10 +1296,14 @@ class PhysicsEngine {
             facing = facing,
             walkPhase = walkPhase,
             stepHopZ = stepHopZ,
+            jumpVz = jumpVz,
+            isAirborne = isAirborne,
             blinkTimer = blinkTimer
         )
-        val targetCamX = if (state.isFirstPerson) nx else nx.coerceIn(220f, 420f)
-        val targetCamY = if (state.isFirstPerson) ny else ny.coerceIn(190f, 320f)
+        val midX = (bounds[0] + bounds[1]) * 0.5f
+        val midY = (bounds[2] + bounds[3]) * 0.5f
+        val targetCamX = if (state.isFirstPerson) nx else nx.coerceIn(midX - 110f, midX + 110f)
+        val targetCamY = if (state.isFirstPerson) ny else ny.coerceIn(midY - 80f, midY + 80f)
         val camX = state.cameraX + (targetCamX - state.cameraX) * (dt * 7f).coerceAtMost(1f)
         val camY = state.cameraY + (targetCamY - state.cameraY) * (dt * 7f).coerceAtMost(1f)
 
@@ -1152,16 +1312,17 @@ class PhysicsEngine {
             if (nl <= 0f) null else ft.copy(y = ft.y - dt * 18f, life = nl)
         }
 
-        // Auto-exit back to garden porch when walking onto exit doormat
+        // Auto-exit back outside when walking onto exit doormat
         val autoExit = houseDoorCooldown <= 0f &&
-            nx in 280f..360f &&
-            ny > 406f &&
+            abs(nx - exitMat.first) < 44f &&
+            ny > exitMat.second - 16f &&
             vy > 12f &&
             speed > 28f
         if (autoExit) {
             houseDoorCooldown = 2.0f
-            val ox = state.savedOutsideX
-            val oy = state.savedOutsideY.coerceAtLeast(WorldConfig.farmhouseDoor.second + 20f)
+            val fallbackExit = WorldConfig.exitOutsidePosFor(room)
+            val ox = fallbackExit.first
+            val oy = fallbackExit.second
             return state.copy(
                 worldTime = newWorldTime,
                 windStrength = windStrength,
@@ -1169,15 +1330,17 @@ class PhysicsEngine {
                 lightningFlash = lightning,
                 hitShakeTimer = hitShakeTimer,
                 minuteOfDay = minuteOfDay,
-                inHouseRoom = false,
-                player = newPlayer.copy(x = ox, y = oy, vx = 0f, vy = 0f, facing = FacingDir.DOWN, walkPhase = 0f, stepHopZ = 0f),
+                currentInterior = InteriorRoomType.NONE,
+                isSprinting = isSprinting,
+                stamina = stamina,
+                player = newPlayer.copy(x = ox, y = oy, vx = 0f, vy = 0f, facing = FacingDir.DOWN, walkPhase = 0f, stepHopZ = 0f, jumpVz = 0f, isAirborne = false),
                 cameraX = ox,
                 cameraY = oy,
                 floatingTexts = aliveFloats
             )
         }
 
-        val (actLabel, hint) = computeHouseContextAction(state.copy(player = newPlayer))
+        val (actLabel, hint) = computeInteriorContextAction(state.copy(player = newPlayer))
         return state.copy(
             worldTime = newWorldTime,
             windStrength = windStrength,
@@ -1186,6 +1349,8 @@ class PhysicsEngine {
             hitShakeTimer = hitShakeTimer,
             minuteOfDay = minuteOfDay,
             player = newPlayer,
+            isSprinting = isSprinting,
+            stamina = stamina,
             cameraX = camX,
             cameraY = camY,
             floatingTexts = aliveFloats,
@@ -1282,87 +1447,141 @@ class PhysicsEngine {
         }
     }
 
-    private fun computeHouseContextAction(state: GameWorldUiState): Pair<String, String> {
+    private fun computeInteriorContextAction(state: GameWorldUiState): Pair<String, String> {
+        val room = state.currentInterior
         val px = state.player.x
         val py = state.player.y
-        return when {
-            WorldConfig.dist(px, py, 142f, 152f) < 74f ->
-                Pair("Tidur", "Kasur Empuk — Tidur & simpan progres ke esok hari")
-            WorldConfig.dist(px, py, 488f, 144f) < 78f ->
-                Pair("Masak", "Tungku Dapur Rumah — Masak hidangan lezat")
-            WorldConfig.dist(px, py, 118f, 294f) < 68f ->
-                Pair("Kostum", "Lemari Cermin — Ganti baju, rambut & topi")
-            WorldConfig.dist(px, py, 126f, 392f) < 74f ->
-                Pair("TV Cuaca", "TV Prakiraan Cuaca — Ramalan esok: ${state.tomorrowWeather.label}")
-            WorldConfig.dist(px, py, 522f, 294f) < 68f ->
-                Pair("Dekor", "Meja Dekorasi — Beli perabot & perluas rumah")
-            state.spouseNpcId.isNotBlank() && WorldConfig.dist(px, py, 368f, 220f) < 68f -> {
-                val spName = state.npcs.firstOrNull { it.id == state.spouseNpcId }?.name ?: "Pasangan"
-                Pair("Sapa", "Sapa $spName di rumah ♥")
+        val exitMat = com.example.render3d.BuildingInteriors3DBuilder.exitMatFor(room)
+        if (WorldConfig.dist(px, py, exitMat.first, exitMat.second) < 64f) {
+            return Pair("Keluar", "Keluar kembali ke luar ruangan")
+        }
+        return when (room) {
+            InteriorRoomType.FARMHOUSE -> {
+                val h = com.example.render3d.HouseRoom3DBuilder
+                when {
+                    WorldConfig.dist(px, py, h.BED_POS.first, h.BED_POS.second) < 78f ->
+                        Pair("Tidur", "Kasur Empuk — Tidur & simpan progres ke esok hari")
+                    WorldConfig.dist(px, py, h.KITCHEN_POS.first, h.KITCHEN_POS.second) < 82f ->
+                        Pair("Masak", "Tungku Dapur Rumah — Masak hidangan lezat")
+                    WorldConfig.dist(px, py, h.WARDROBE_POS.first, h.WARDROBE_POS.second) < 72f ->
+                        Pair("Kostum", "Lemari Cermin — Ganti baju, rambut & topi")
+                    WorldConfig.dist(px, py, h.TV_POS.first, h.TV_POS.second) < 78f ->
+                        Pair("TV Cuaca", "TV Prakiraan Cuaca — Ramalan esok: ${state.tomorrowWeather.label}")
+                    WorldConfig.dist(px, py, h.DESK_POS.first, h.DESK_POS.second) < 72f ->
+                        Pair("Dekor", "Meja Dekorasi — Beli perabot & perluas rumah")
+                    state.spouseNpcId.isNotBlank() && WorldConfig.dist(px, py, h.SPOUSE_HOME_POS.first, h.SPOUSE_HOME_POS.second) < 72f -> {
+                        val spName = state.npcs.firstOrNull { it.id == state.spouseNpcId }?.name ?: "Pasangan"
+                        Pair("Sapa", "Sapa $spName di rumah ♥")
+                    }
+                    else ->
+                        Pair("Dekor", "Rumah Lv ${state.houseLevel} — Dekati kasur, TV, dapur, lemari, atau pintu keluar")
+                }
             }
-            WorldConfig.dist(px, py, 320f, 416f) < 64f ->
-                Pair("Keluar", "Keluar kembali ke halaman kebun")
-            else ->
-                Pair("Dekor", "Rumah Lv ${state.houseLevel} — Dekati kasur, TV, dapur, lemari, atau pintu keluar")
+            InteriorRoomType.RED_BARN -> {
+                val bp = com.example.render3d.BuildingInteriors3DBuilder.BARN_BOARD_POS
+                if (WorldConfig.dist(px, py, bp.first, bp.second) < 92f) {
+                    Pair("Kelola", "Papan Kelola Kandang Ternak — Rawat semua & perluas")
+                } else Pair("Kelola", "Dalam Kandang Ternak — Dekati papan kelola atau pintu keluar")
+            }
+            InteriorRoomType.CHICKEN_COOP -> {
+                val bp = com.example.render3d.BuildingInteriors3DBuilder.COOP_BOARD_POS
+                if (WorldConfig.dist(px, py, bp.first, bp.second) < 88f) {
+                    Pair("Kelola", "Papan Kelola Kandang Ayam — Rawat ayam & perluas")
+                } else Pair("Kelola", "Dalam Kandang Ayam — Dekati papan kelola atau pintu keluar")
+            }
+            InteriorRoomType.BIMA_SHOP, InteriorRoomType.SARI_BAKERY, InteriorRoomType.DARMA_RANCH -> {
+                val cf = com.example.render3d.BuildingInteriors3DBuilder.SHOP_COUNTER_FRONT
+                if (WorldConfig.dist(px, py, cf.first, cf.second) < 105f) {
+                    if (room == InteriorRoomType.DARMA_RANCH) Pair("Ternak", "Bicara & beli ternak di meja kasir")
+                    else Pair("Toko", "Bicara & berbelanja di meja kasir")
+                } else Pair("Toko", "${room.displayTitle} — Dekati meja kasir atau pintu keluar")
+            }
+            InteriorRoomType.NONE -> Pair("", "")
         }
     }
 
-    private fun performHouseAction(state: GameWorldUiState): ActionOutcome {
+    private fun performInteriorAction(state: GameWorldUiState): ActionOutcome {
+        val room = state.currentInterior
         val px = state.player.x
         val py = state.player.y
-        if (WorldConfig.dist(px, py, 142f, 152f) < 74f) {
-            return ActionOutcome(state = state, shouldSleep = true, sfx = FarmSfx.HEART)
-        }
-        if (WorldConfig.dist(px, py, 488f, 144f) < 78f) {
-            return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.KITCHEN), sfx = FarmSfx.UI_TAP)
-        }
-        if (WorldConfig.dist(px, py, 118f, 294f) < 68f) {
-            return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.WARDROBE), sfx = FarmSfx.UI_TAP)
-        }
-        if (WorldConfig.dist(px, py, 126f, 392f) < 74f) {
-            return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.TV_FORECAST), sfx = FarmSfx.UI_TAP)
-        }
-        if (WorldConfig.dist(px, py, 522f, 294f) < 68f) {
-            return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.HOUSE_INTERIOR), sfx = FarmSfx.UI_TAP)
-        }
-        if (state.spouseNpcId.isNotBlank() && WorldConfig.dist(px, py, 368f, 220f) < 68f) {
-            val sp = state.npcs.firstOrNull { it.id == state.spouseNpcId }
-            if (sp != null) {
-                val bonusEnergy = (state.energy + 15).coerceAtMost(state.maxEnergy)
-                return ActionOutcome(
-                    state = state.copy(
-                        energy = bonusEnergy,
-                        activeOverlay = ActiveOverlay.DIALOG,
-                        activeDialog = ActiveDialog(
-                            npc = sp,
-                            message = "Selamat datang di rumah, ${state.appearance.farmerName}! Teh hangat sudah kuseduh untukmu. (+15 Tenaga) ♥",
-                            hearts = state.npcHearts[sp.id] ?: 50,
-                            expression = NpcExpression.LOVE
-                        )
-                    ),
-                    sfx = FarmSfx.HEART
-                )
-            }
-        }
-        if (WorldConfig.dist(px, py, 320f, 416f) < 64f) {
+        val exitMat = com.example.render3d.BuildingInteriors3DBuilder.exitMatFor(room)
+        if (WorldConfig.dist(px, py, exitMat.first, exitMat.second) < 64f) {
             houseDoorCooldown = 2.0f
-            val ox = state.savedOutsideX
-            val oy = state.savedOutsideY.coerceAtLeast(WorldConfig.farmhouseDoor.second + 20f)
+            val (ox, oy) = WorldConfig.exitOutsidePosFor(room)
             return ActionOutcome(
                 state = state.copy(
-                    inHouseRoom = false,
-                    player = state.player.copy(x = ox, y = oy, vx = 0f, vy = 0f, facing = FacingDir.DOWN),
+                    currentInterior = InteriorRoomType.NONE,
+                    player = state.player.copy(x = ox, y = oy, vx = 0f, vy = 0f, facing = FacingDir.DOWN, walkPhase = 0f, stepHopZ = 0f, jumpVz = 0f, isAirborne = false),
                     cameraX = ox,
                     cameraY = oy
                 ),
                 sfx = FarmSfx.UI_TAP
             )
         }
-        return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.HOUSE_INTERIOR), sfx = FarmSfx.UI_TAP)
+        return when (room) {
+            InteriorRoomType.FARMHOUSE -> {
+                val h = com.example.render3d.HouseRoom3DBuilder
+                when {
+                    WorldConfig.dist(px, py, h.BED_POS.first, h.BED_POS.second) < 78f ->
+                        ActionOutcome(state = state, shouldSleep = true, sfx = FarmSfx.HEART)
+                    WorldConfig.dist(px, py, h.KITCHEN_POS.first, h.KITCHEN_POS.second) < 82f ->
+                        ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.KITCHEN), sfx = FarmSfx.UI_TAP)
+                    WorldConfig.dist(px, py, h.WARDROBE_POS.first, h.WARDROBE_POS.second) < 72f ->
+                        ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.WARDROBE), sfx = FarmSfx.UI_TAP)
+                    WorldConfig.dist(px, py, h.TV_POS.first, h.TV_POS.second) < 78f ->
+                        ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.TV_FORECAST), sfx = FarmSfx.UI_TAP)
+                    WorldConfig.dist(px, py, h.DESK_POS.first, h.DESK_POS.second) < 72f ->
+                        ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.HOUSE_INTERIOR), sfx = FarmSfx.UI_TAP)
+                    state.spouseNpcId.isNotBlank() && WorldConfig.dist(px, py, h.SPOUSE_HOME_POS.first, h.SPOUSE_HOME_POS.second) < 72f -> {
+                        val sp = state.npcs.firstOrNull { it.id == state.spouseNpcId }
+                        if (sp != null) {
+                            val bonusEnergy = (state.energy + 15).coerceAtMost(state.maxEnergy)
+                            ActionOutcome(
+                                state = state.copy(
+                                    energy = bonusEnergy,
+                                    activeOverlay = ActiveOverlay.DIALOG,
+                                    activeDialog = ActiveDialog(
+                                        npc = sp,
+                                        message = "Selamat datang di rumah, ${state.appearance.farmerName}! Teh hangat sudah kuseduh untukmu. (+15 Tenaga) ♥",
+                                        hearts = state.npcHearts[sp.id] ?: 50,
+                                        expression = NpcExpression.LOVE
+                                    )
+                                ),
+                                sfx = FarmSfx.HEART
+                            )
+                        } else ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.HOUSE_INTERIOR), sfx = FarmSfx.UI_TAP)
+                    }
+                    else -> ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.HOUSE_INTERIOR), sfx = FarmSfx.UI_TAP)
+                }
+            }
+            InteriorRoomType.RED_BARN, InteriorRoomType.CHICKEN_COOP -> {
+                ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.BARN_INTERIOR), sfx = FarmSfx.ANIMAL)
+            }
+            InteriorRoomType.BIMA_SHOP, InteriorRoomType.SARI_BAKERY, InteriorRoomType.DARMA_RANCH -> {
+                val npcId = when (room) {
+                    InteriorRoomType.BIMA_SHOP -> "bima"
+                    InteriorRoomType.SARI_BAKERY -> "sari"
+                    else -> "darma"
+                }
+                val npc = state.npcs.firstOrNull { it.id == npcId }
+                if (npc != null) {
+                    val hearts = state.npcHearts[npc.id] ?: 0
+                    val msg = WorldConfig.buildNpcDialogue(npc, state.weather, state.minuteOfDay, hearts, state.appearance.farmerName)
+                    ActionOutcome(
+                        state = state.copy(
+                            activeOverlay = ActiveOverlay.DIALOG,
+                            activeDialog = ActiveDialog(npc, msg, hearts)
+                        ),
+                        sfx = FarmSfx.UI_TAP
+                    )
+                } else ActionOutcome(state = state)
+            }
+            InteriorRoomType.NONE -> ActionOutcome(state = state)
+        }
     }
 
     fun computeContextAction(state: GameWorldUiState): Pair<String, String> {
-        if (state.inHouseRoom) return computeHouseContextAction(state)
+        if (state.currentInterior != InteriorRoomType.NONE) return computeInteriorContextAction(state)
         val px = state.player.x
         val py = state.player.y
 
@@ -1397,16 +1616,10 @@ class PhysicsEngine {
             }
         }
 
-        // Check farmhouse door (Enter Cozy Walkable 3D House Room!)
-        if (WorldConfig.dist(px, py, WorldConfig.farmhouseDoor.first, WorldConfig.farmhouseDoor.second) < 66f) {
-            return Pair("Masuk", "Masuk ke Ruangan Dalam Rumah 3D")
-        }
-
-        // Check red barn door or chicken coop door
-        if (WorldConfig.dist(px, py, WorldConfig.barnDoorPos.first, WorldConfig.barnDoorPos.second) < 68f ||
-            WorldConfig.dist(px, py, WorldConfig.chickenCoopDoorPos.first, WorldConfig.chickenCoopDoorPos.second) < 64f
-        ) {
-            return Pair("Kandang", "Interior Kandang (Kelola Ternak & Perluas)")
+        // Check any of the 6 enterable building doors!
+        val enterableDoor = WorldConfig.findEnterableDoorAt(px, py, 72f)
+        if (enterableDoor != null) {
+            return Pair("Masuk", "Masuk ke ${enterableDoor.displayTitle}")
         }
 
         // Check Artisan Craft Station near Barn
@@ -1498,7 +1711,7 @@ class PhysicsEngine {
     }
 
     fun performPrimaryAction(state: GameWorldUiState): ActionOutcome {
-        if (state.inHouseRoom) return performHouseAction(state)
+        if (state.currentInterior != InteriorRoomType.NONE) return performInteriorAction(state)
         val px = state.player.x
         val py = state.player.y
 
@@ -1574,25 +1787,25 @@ class PhysicsEngine {
             }
         }
 
-        // 2. Interactive world stations (Walkable 3D House, Barn/Coop Interior, Mine Entrance, Kitchen, Shipping, Board)
-        if (WorldConfig.dist(px, py, WorldConfig.farmhouseDoor.first, WorldConfig.farmhouseDoor.second) < 66f) {
+        // 2. Interactive world stations (All 6 Walkable 3D Building Interiors, Mine Entrance, Kitchen, Shipping, Board)
+        val enterRoom = WorldConfig.findEnterableDoorAt(px, py, 72f)
+        if (enterRoom != null) {
             houseDoorCooldown = 2.0f
+            val spawn = com.example.render3d.BuildingInteriors3DBuilder.spawnPosFor(enterRoom)
+            val bounds = com.example.render3d.BuildingInteriors3DBuilder.boundsFor(enterRoom)
+            val outsideExit = WorldConfig.exitOutsidePosFor(enterRoom)
+            val sfx = if (enterRoom == InteriorRoomType.RED_BARN || enterRoom == InteriorRoomType.CHICKEN_COOP) FarmSfx.ANIMAL else FarmSfx.UI_TAP
             return ActionOutcome(
                 state = state.copy(
-                    inHouseRoom = true,
-                    savedOutsideX = WorldConfig.farmhouseDoor.first,
-                    savedOutsideY = WorldConfig.farmhouseDoor.second + 22f,
-                    player = state.player.copy(x = 320f, y = 376f, vx = 0f, vy = 0f, facing = FacingDir.UP, walkPhase = 0f, stepHopZ = 0f),
-                    cameraX = 320f,
-                    cameraY = 260f
+                    currentInterior = enterRoom,
+                    savedOutsideX = outsideExit.first,
+                    savedOutsideY = outsideExit.second,
+                    player = state.player.copy(x = spawn.first, y = spawn.second, vx = 0f, vy = 0f, facing = FacingDir.UP, walkPhase = 0f, stepHopZ = 0f, jumpVz = 0f, isAirborne = false),
+                    cameraX = (bounds[0] + bounds[1]) * 0.5f,
+                    cameraY = (bounds[2] + bounds[3]) * 0.5f
                 ),
-                sfx = FarmSfx.UI_TAP
+                sfx = sfx
             )
-        }
-        if (WorldConfig.dist(px, py, WorldConfig.barnDoorPos.first, WorldConfig.barnDoorPos.second) < 68f ||
-            WorldConfig.dist(px, py, WorldConfig.chickenCoopDoorPos.first, WorldConfig.chickenCoopDoorPos.second) < 64f
-        ) {
-            return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.BARN_INTERIOR), sfx = FarmSfx.ANIMAL)
         }
         if (WorldConfig.dist(px, py, WorldConfig.artisanStationPos.first, WorldConfig.artisanStationPos.second) < 76f) {
             return ActionOutcome(state = state.copy(activeOverlay = ActiveOverlay.ARTISAN_MAKER), sfx = FarmSfx.UI_TAP)
@@ -2467,7 +2680,7 @@ class PhysicsEngine {
             forageItems = WorldConfig.createDailyForageItems(nextDay),
             mineFloor = generateMineFloor(1),
             fishing = FishingState(active = false),
-            inHouseRoom = false,
+            currentInterior = InteriorRoomType.NONE,
             activeOverlay = ActiveOverlay.DAILY_SUMMARY,
             player = state.player.copy(
                 x = WorldConfig.farmhouseDoor.first,
